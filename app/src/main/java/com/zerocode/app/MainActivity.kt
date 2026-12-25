@@ -11,6 +11,8 @@ import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.os.IBinder
 import android.os.PowerManager
 import android.provider.Settings
@@ -30,6 +32,23 @@ class MainActivity : AppCompatActivity() {
     private var service: ZeroCodeService? = null
     private var bound = false
     private var terminalVisible = false
+    private val uiHandler = Handler(Looper.getMainLooper())
+    private var logRefreshPending = false
+    private val logRefreshRunnable = Runnable {
+        logRefreshPending = false
+        val svc = service ?: return@Runnable
+        binding.termOutput.text = svc.getLogsSnapshot()
+        if (terminalVisible) {
+            scrollTerminalToBottom()
+        }
+    }
+
+    private fun scheduleLogRefresh() {
+        if (!logRefreshPending) {
+            logRefreshPending = true
+            uiHandler.postDelayed(logRefreshRunnable, 120L)
+        }
+    }
 
     private val notifPermLauncher =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
@@ -40,16 +59,11 @@ class MainActivity : AppCompatActivity() {
             service = svc
             bound = true
 
-            synchronized(svc.logBuffer) {
-                binding.termOutput.text = svc.logBuffer.toString()
-            }
+            binding.termOutput.text = svc.getLogsSnapshot()
             scrollTerminalToBottom()
 
-            svc.logListener = { line ->
-                runOnUiThread {
-                    binding.termOutput.append("$line\n")
-                    scrollTerminalToBottom()
-                }
+            svc.logListener = {
+                scheduleLogRefresh()
             }
             svc.statusListener = { text, ok ->
                 runOnUiThread {
@@ -77,6 +91,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        uiHandler.removeCallbacks(logRefreshRunnable)
         if (bound) {
             service?.logListener = null
             service?.statusListener = null

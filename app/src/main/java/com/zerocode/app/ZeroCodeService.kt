@@ -28,8 +28,9 @@ class ZeroCodeService : Service() {
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var wakeLock: PowerManager.WakeLock? = null
 
-    val logBuffer = StringBuilder()
-    var logListener: ((String) -> Unit)? = null
+    private val logLines = ArrayDeque<String>()
+    private var logTotalChars = 0
+    var logListener: (() -> Unit)? = null
     var statusListener: ((String, Boolean) -> Unit)? = null
 
     lateinit var runtime: LinuxRuntimeManager
@@ -92,19 +93,33 @@ class ZeroCodeService : Service() {
     }
 
     fun appendLog(line: String) {
-        synchronized(logBuffer) {
-            logBuffer.append(line).append('\n')
-            if (logBuffer.length > 60_000) {
-                logBuffer.delete(0, logBuffer.length - 40_000)
+        synchronized(logLines) {
+            logLines.addLast(line)
+            logTotalChars += line.length + 1
+            while (logLines.size > 300 || logTotalChars > 24_000) {
+                val removed = logLines.removeFirst()
+                logTotalChars -= removed.length + 1
             }
         }
-        logListener?.invoke(line)
+        logListener?.invoke()
+    }
+
+    fun getLogsSnapshot(): String {
+        synchronized(logLines) {
+            val sb = StringBuilder(logTotalChars.coerceAtLeast(16))
+            for (l in logLines) {
+                sb.append(l).append('\n')
+            }
+            return sb.toString()
+        }
     }
 
     fun clearLogs() {
-        synchronized(logBuffer) {
-            logBuffer.clear()
+        synchronized(logLines) {
+            logLines.clear()
+            logTotalChars = 0
         }
+        logListener?.invoke()
     }
 
     fun runSetupLinux() {

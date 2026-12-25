@@ -44,6 +44,9 @@ class LinuxRuntimeManager(
     @Volatile
     var isOpencodeRunning: Boolean = false
 
+    @Volatile
+    var isInstallingOpencode: Boolean = false
+
     companion object {
         const val OPENCODE_PORT = 4096
         const val ZEROCODE_PORT = 8787
@@ -479,16 +482,57 @@ class LinuxRuntimeManager(
         return pb
     }
 
+    private fun stripAnsi(s: String): String {
+        return s.replace(Regex("""\u001B\[[0-9;?]*[ -/]*[@-~]"""), "")
+    }
+
+    private fun readProcessOutputBounded(stream: InputStream, prefix: String = "") {
+        val reader = InputStreamReader(stream, Charsets.UTF_8)
+        val buf = CharArray(2048)
+        val lineBuf = StringBuilder(256)
+        var lastEmitMs = 0L
+        var lastLine = ""
+
+        fun emit(raw: String, force: Boolean = false) {
+            val clean = stripAnsi(raw).trimEnd()
+            if (clean.isEmpty()) return
+            val bounded = if (clean.length > 400) clean.substring(0, 400) + "..." else clean
+            val now = System.currentTimeMillis()
+            if (!force && bounded == lastLine) return
+            if (!force && bounded.contains('%') && (now - lastEmitMs) < 350L) return
+            lastEmitMs = now
+            lastLine = bounded
+            onLog("$prefix$bounded")
+        }
+
+        while (true) {
+            val n = reader.read(buf)
+            if (n <= 0) break
+            for (i in 0 until n) {
+                val ch = buf[i]
+                if (ch == '\n' || ch == '\r') {
+                    if (lineBuf.isNotEmpty()) {
+                        emit(lineBuf.toString())
+                        lineBuf.setLength(0)
+                    }
+                } else {
+                    if (lineBuf.length < 420) {
+                        lineBuf.append(ch)
+                    }
+                }
+            }
+        }
+        if (lineBuf.isNotEmpty()) {
+            emit(lineBuf.toString(), force = true)
+        }
+    }
+
     suspend fun runCommand(command: String): Int = withContext(Dispatchers.IO) {
         onLog("$ $command")
         try {
             val proc = buildShellProcessBuilder(command).start()
-            BufferedReader(InputStreamReader(proc.inputStream)).use { reader ->
-                while (true) {
-                    val line = reader.readLine() ?: break
-                    onLog(line)
-                }
-            }
+            try { proc.outputStream.close() } catch (_: Exception) {}
+            readProcessOutputBounded(proc.inputStream)
             val code = proc.waitFor()
             onLog("[exit $code]")
             code
@@ -499,16 +543,27 @@ class LinuxRuntimeManager(
     }
 
     suspend fun installOpencode(): Int = withContext(Dispatchers.IO) {
-        onLog("[opencode] Installing official OpenCode Linux build (glibc)...")
-        cleanupPaxHeaders(rootfsDir)
-        runCommand(
-            "set -euo pipefail; " +
-                "if ! command -v curl >/dev/null 2>&1; then " +
-                "dpkg --configure -a || true; " +
-                "apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends curl ca-certificates; " +
-                "fi; " +
-                INSTALL_OPENCODE_CMD
-        )
+        if (isInstallingOpencode) {
+            onLog("[opencode] Установка уже выполняется, подождите...")
+            return@withContext 0
+        }
+        isInstallingOpencode = true
+        try {
+            onLog("[opencode] Installing official OpenCode Linux build (glibc)...")
+            cleanupPaxHeaders(rootfsDir)
+            runCommand(
+                "set -euo pipefail; " +
+                    "export NO_COLOR=1 TERM=dumb; " +
+                    "if ! command -v curl >/dev/null 2>&1; then " +
+                    "dpkg --configure -a || true; " +
+                    "apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends curl ca-certificates; " +
+                    "fi; " +
+                    INSTALL_OPENCODE_CMD + " --no-modify-path </dev/null || " + INSTALL_OPENCODE_CMD + " </dev/null; " +
+                    "ls -la /root/.opencode/bin/ /usr/local/bin/ 2>/dev/null || true"
+            )
+        } finally {
+            isInstallingOpencode = false
+        }
     }
 
     suspend fun startOpencode() = withContext(Dispatchers.IO) {
@@ -559,12 +614,7 @@ class LinuxRuntimeManager(
     private fun streamProcessLogs(proc: Process, prefix: String, onExit: () -> Unit) {
         Thread {
             try {
-                BufferedReader(InputStreamReader(proc.inputStream)).use { reader ->
-                    while (true) {
-                        val line = reader.readLine() ?: break
-                        onLog("$prefix$line")
-                    }
-                }
+                readProcessOutputBounded(proc.inputStream, prefix)
             } catch (_: Exception) {
             } finally {
                 onExit()
