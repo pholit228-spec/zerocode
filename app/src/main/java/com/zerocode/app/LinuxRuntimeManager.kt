@@ -18,8 +18,8 @@ import java.util.zip.GZIPInputStream
 
 /**
  * Manages an isolated Ubuntu 24.04 LTS (glibc) rootfs inside app storage.
- * Using Ubuntu glibc instead of Alpine musl ensures out-of-the-box compatibility
- * with standard Linux OpenCode builds, Python wheels, Node.js, and AI CLI tools.
+ * Uses proot with --link2symlink, --sysvipc, and --kill-on-exit so apt/dpkg
+ * hardlinks work cleanly under Android SELinux restrictions.
  */
 class LinuxRuntimeManager(
     private val context: Context,
@@ -114,6 +114,27 @@ class LinuxRuntimeManager(
         }
     }
 
+    /**
+     * Removes bogus PaxHeaders directories that older extractors may have left behind
+     * (which cause dpkg to fail with "Is a directory").
+     */
+    private fun cleanupPaxHeaders(root: File): Int {
+        if (!root.exists()) return 0
+        var removed = 0
+        val toDelete = mutableListOf<File>()
+        root.walkTopDown().forEach { f ->
+            if (f.name == "PaxHeaders") {
+                toDelete.add(f)
+            }
+        }
+        for (dir in toDelete.sortedByDescending { it.absolutePath.length }) {
+            if (dir.exists() && dir.deleteRecursively()) {
+                removed++
+            }
+        }
+        return removed
+    }
+
     suspend fun setupUbuntu(): Boolean = withContext(Dispatchers.IO) {
         try {
             onStatus("Установка Ubuntu 24.04...", false)
@@ -137,6 +158,11 @@ class LinuxRuntimeManager(
                 onLog("[ubuntu] Rootfs already installed.")
             }
 
+            val paxRemoved = cleanupPaxHeaders(rootfsDir)
+            if (paxRemoved > 0) {
+                onLog("[ubuntu] Cleaned up $paxRemoved leftover PaxHeaders entries.")
+            }
+
             File(rootfsDir, "etc").mkdirs()
             File(rootfsDir, "etc/resolv.conf").writeText("nameserver 1.1.1.1\nnameserver 8.8.8.8\n")
             File(rootfsDir, "etc/hosts").writeText("127.0.0.1 localhost\n::1 localhost\n")
@@ -146,13 +172,22 @@ class LinuxRuntimeManager(
             extractBundledAssets()
 
             if (getProotBinary() != null) {
-                onLog("[ubuntu] Installing base packages (python3, curl, ca-certificates, git, nodejs, npm)...")
-                runCommand(
-                    "apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends " +
+                onLog("[ubuntu] Configuring dpkg and installing base packages (python3, curl, ca-certificates, git, nodejs, npm)...")
+                val code = runCommand(
+                    "set -o pipefail; " +
+                        "dpkg --configure -a || true; " +
+                        "apt-get update && " +
+                        "DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends " +
+                        "-o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold " +
                         "python3 curl ca-certificates git bash nodejs npm"
                 )
+                if (code != 0) {
+                    onLog("[ubuntu][warn] apt-get exited with code $code.")
+                    onStatus("Ubuntu (ошибка apt)", false)
+                    return@withContext false
+                }
             } else {
-                onLog("[ubuntu] Note: libproot.so not bundled yet in jniLibs/<abi>/. Place prebuilt proot binary there to execute Ubuntu non-root.")
+                onLog("[ubuntu] Note: libproot.so not bundled yet in jniLibs/<abi>/.")
             }
 
             onLog("[ubuntu] Setup finished.")
@@ -201,29 +236,86 @@ class LinuxRuntimeManager(
     }
 
     /**
-     * Minimal dependency-free .tar.gz extractor supporting regular files, dirs, symlinks, and hardlinks.
+     * Dependency-free .tar.gz extractor that properly skips POSIX PAX headers ('x', 'g', 'X')
+     * and handles GNU long names/links ('L', 'K') so bogus PaxHeaders directories are never created.
      */
     private fun extractTarGz(tarGz: File, destDir: File) {
         GZIPInputStream(BufferedInputStream(FileInputStream(tarGz))).use { gz ->
             val header = ByteArray(512)
+            var pendingLongName: String? = null
+            var pendingLongLink: String? = null
+            var pendingPaxPath: String? = null
+            var pendingPaxLink: String? = null
+
             while (true) {
                 val read = readFully(gz, header)
                 if (read < 512 || header.all { it == 0.toByte() }) break
 
                 val name = parseTarString(header, 0, 100)
                 val prefix = parseTarString(header, 345, 155)
-                val fullName = if (prefix.isNotEmpty()) "$prefix/$name" else name
-                val cleanName = fullName.removePrefix("./").removePrefix("/")
-                if (cleanName.isEmpty() || cleanName.contains("..")) continue
-
                 val size = parseTarOctal(header, 124, 12)
                 val mode = parseTarOctal(header, 100, 8).toInt()
                 val typeFlag = header[156].toInt().toChar()
-                val linkName = parseTarString(header, 157, 100)
+                val rawLinkName = parseTarString(header, 157, 100)
+
+                val pad = ((512 - (size % 512)) % 512).toInt()
+
+                // Handle tar metadata records (must NOT be extracted as files!)
+                when (typeFlag) {
+                    'x', 'X' -> {
+                        val payload = readExactBytes(gz, size)
+                        if (pad > 0) skipFully(gz, pad.toLong())
+                        val pax = parsePaxHeaders(payload)
+                        pax["path"]?.let { pendingPaxPath = it }
+                        pax["linkpath"]?.let { pendingPaxLink = it }
+                        continue
+                    }
+                    'g' -> {
+                        skipFully(gz, size + pad)
+                        continue
+                    }
+                    'L' -> {
+                        val payload = readExactBytes(gz, size)
+                        if (pad > 0) skipFully(gz, pad.toLong())
+                        pendingLongName = String(payload, Charsets.UTF_8).trimEnd('\u0000')
+                        continue
+                    }
+                    'K' -> {
+                        val payload = readExactBytes(gz, size)
+                        if (pad > 0) skipFully(gz, pad.toLong())
+                        pendingLongLink = String(payload, Charsets.UTF_8).trimEnd('\u0000')
+                        continue
+                    }
+                    'D', 'V', 'S' -> {
+                        skipFully(gz, size + pad)
+                        continue
+                    }
+                }
+
+                val defaultFullName = if (prefix.isNotEmpty()) "$prefix/$name" else name
+                val fullName = pendingPaxPath ?: pendingLongName ?: defaultFullName
+                val linkName = pendingPaxLink ?: pendingLongLink ?: rawLinkName
+                pendingPaxPath = null
+                pendingPaxLink = null
+                pendingLongName = null
+                pendingLongLink = null
+
+                val cleanName = fullName.removePrefix("./").removePrefix("/")
+                if (
+                    cleanName.isEmpty() ||
+                    cleanName.contains("..") ||
+                    cleanName.split('/').any { it == "PaxHeaders" }
+                ) {
+                    skipFully(gz, size + pad)
+                    continue
+                }
 
                 val outFile = File(destDir, cleanName)
                 when (typeFlag) {
-                    '5' -> outFile.mkdirs()
+                    '5' -> {
+                        outFile.mkdirs()
+                        if (size > 0) skipFully(gz, size)
+                    }
                     '2' -> {
                         outFile.parentFile?.mkdirs()
                         if (outFile.exists()) outFile.delete()
@@ -231,6 +323,7 @@ class LinuxRuntimeManager(
                             Os.symlink(linkName, outFile.absolutePath)
                         } catch (_: Exception) {
                         }
+                        if (size > 0) skipFully(gz, size)
                     }
                     '1' -> {
                         outFile.parentFile?.mkdirs()
@@ -239,9 +332,14 @@ class LinuxRuntimeManager(
                             try {
                                 Os.link(target.absolutePath, outFile.absolutePath)
                             } catch (_: Exception) {
-                                target.copyTo(outFile, overwrite = true)
+                                try {
+                                    Os.symlink(target.absolutePath, outFile.absolutePath)
+                                } catch (_: Exception) {
+                                    target.copyTo(outFile, overwrite = true)
+                                }
                             }
                         }
+                        if (size > 0) skipFully(gz, size)
                     }
                     else -> {
                         outFile.parentFile?.mkdirs()
@@ -262,12 +360,37 @@ class LinuxRuntimeManager(
                     }
                 }
 
-                val pad = ((512 - (size % 512)) % 512).toInt()
                 if (pad > 0) {
                     skipFully(gz, pad.toLong())
                 }
             }
         }
+    }
+
+    private fun readExactBytes(input: InputStream, size: Long): ByteArray {
+        val len = size.toInt()
+        val buf = ByteArray(len)
+        readFully(input, buf)
+        return buf
+    }
+
+    private fun parsePaxHeaders(payload: ByteArray): Map<String, String> {
+        val result = mutableMapOf<String, String>()
+        val text = String(payload, Charsets.UTF_8)
+        var pos = 0
+        while (pos < text.length) {
+            val sp = text.indexOf(' ', pos)
+            if (sp <= pos) break
+            val recLen = text.substring(pos, sp).toIntOrNull() ?: break
+            val end = (pos + recLen).coerceAtMost(text.length)
+            val record = text.substring(sp + 1, end).trimEnd('\n')
+            val eq = record.indexOf('=')
+            if (eq > 0) {
+                result[record.substring(0, eq)] = record.substring(eq + 1)
+            }
+            pos = end
+        }
+        return result
     }
 
     private fun readFully(input: InputStream, buf: ByteArray): Int {
@@ -282,7 +405,7 @@ class LinuxRuntimeManager(
 
     private fun skipFully(input: InputStream, bytes: Long) {
         var rem = bytes
-        val buf = ByteArray(512)
+        val buf = ByteArray(4096)
         while (rem > 0) {
             val r = input.read(buf, 0, minOf(buf.size.toLong(), rem).toInt())
             if (r <= 0) break
@@ -308,6 +431,9 @@ class LinuxRuntimeManager(
         val pb = if (proot != null && isRootfsInstalled()) {
             ProcessBuilder(
                 proot.absolutePath,
+                "--link2symlink",
+                "--kill-on-exit",
+                "--sysvipc",
                 "-0",
                 "-r", rootfsDir.absolutePath,
                 "-b", "/dev",
@@ -319,6 +445,7 @@ class LinuxRuntimeManager(
                 "HOME=/root",
                 "TERM=xterm-256color",
                 "LANG=C.UTF-8",
+                "DEBIAN_FRONTEND=noninteractive",
                 "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/root/.opencode/bin",
                 "ZEROCODE_SHELL=/bin/bash",
                 "ZEROCODE_WORKDIR=/root/workspace",
@@ -373,7 +500,15 @@ class LinuxRuntimeManager(
 
     suspend fun installOpencode(): Int = withContext(Dispatchers.IO) {
         onLog("[opencode] Installing official OpenCode Linux build (glibc)...")
-        runCommand(INSTALL_OPENCODE_CMD)
+        cleanupPaxHeaders(rootfsDir)
+        runCommand(
+            "set -euo pipefail; " +
+                "if ! command -v curl >/dev/null 2>&1; then " +
+                "dpkg --configure -a || true; " +
+                "apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends curl ca-certificates; " +
+                "fi; " +
+                INSTALL_OPENCODE_CMD
+        )
     }
 
     suspend fun startOpencode() = withContext(Dispatchers.IO) {
@@ -397,6 +532,7 @@ class LinuxRuntimeManager(
     suspend fun startZeroCodeServer() = withContext(Dispatchers.IO) {
         stopZeroCodeServer()
         extractBundledAssets()
+        cleanupPaxHeaders(rootfsDir)
         onStatus("Запуск server.py...", false)
         onLog("[server] Starting ZeroCode server.py on 127.0.0.1:$ZEROCODE_PORT...")
         val cmd = if (getProotBinary() != null && isRootfsInstalled()) {
