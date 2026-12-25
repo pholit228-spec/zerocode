@@ -1,0 +1,4245 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#050507" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <title>ZeroCode</title>
+  <style>
+    :root {
+      --bg: #050507;
+      --bg-dot: rgba(255, 255, 255, 0.11);
+      --glass: rgba(16, 16, 22, 0.72);
+      --glass-strong: rgba(12, 12, 18, 0.88);
+      --glass-soft: rgba(255, 255, 255, 0.045);
+      --glass-hover: rgba(255, 255, 255, 0.09);
+      --border: rgba(255, 255, 255, 0.10);
+      --border-strong: rgba(255, 255, 255, 0.18);
+      --text: #f4f4f7;
+      --text-muted: #9898a8;
+      --text-dim: #666676;
+      --accent: #e4e4ec;
+      --accent-glow: rgba(120, 145, 255, 0.16);
+      --ok: #34d399;
+      --warn: #fbbf24;
+      --err: #f87171;
+      --free: #5eead4;
+      --radius-lg: 22px;
+      --radius-md: 15px;
+      --radius-sm: 11px;
+      --safe-top: env(safe-area-inset-top, 0px);
+      --safe-bottom: env(safe-area-inset-bottom, 0px);
+      --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "Segoe UI", Roboto, sans-serif;
+      --mono: "JetBrains Mono", "SF Mono", "Fira Code", ui-monospace, Menlo, monospace;
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      height: 100%;
+      width: 100%;
+      background-color: var(--bg);
+      color: var(--text);
+      font-family: var(--font);
+      overflow: hidden;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    /* Dotted grid background + subtle ambient depth */
+    body::before {
+      content: "";
+      position: fixed;
+      inset: 0;
+      z-index: 0;
+      background-image:
+        radial-gradient(circle at 18% 12%, rgba(99, 102, 241, 0.13), transparent 42%),
+        radial-gradient(circle at 85% 86%, rgba(45, 212, 191, 0.08), transparent 40%),
+        radial-gradient(var(--bg-dot) 1px, transparent 1px);
+      background-size: 100% 100%, 100% 100%, 22px 22px;
+      background-position: 0 0, 0 0, center center;
+      pointer-events: none;
+    }
+
+    body::after {
+      content: "";
+      position: fixed;
+      inset: 0;
+      z-index: 0;
+      background: radial-gradient(circle at 50% 50%, transparent 45%, rgba(0, 0, 0, 0.65) 100%);
+      pointer-events: none;
+    }
+
+    .app {
+      position: relative;
+      z-index: 1;
+      display: flex;
+      flex-direction: column;
+      height: 100dvh;
+      max-width: 860px;
+      margin: 0 auto;
+    }
+
+    /* Glass surface helper */
+    .glass {
+      background: var(--glass);
+      backdrop-filter: blur(22px) saturate(145%);
+      -webkit-backdrop-filter: blur(22px) saturate(145%);
+      border: 1px solid var(--border);
+      box-shadow: 0 12px 40px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.07);
+    }
+
+    /* Header */
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin: calc(10px + var(--safe-top)) 12px 0;
+      padding: 8px 10px;
+      border-radius: 18px;
+      flex-shrink: 0;
+    }
+
+    .topbar-left, .topbar-right {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+    }
+
+    .icon-btn {
+      width: 36px;
+      height: 36px;
+      border-radius: 12px;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--text);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      transition: background 0.16s ease, border-color 0.16s ease, transform 0.12s ease;
+      flex-shrink: 0;
+    }
+    .icon-btn:hover { background: var(--glass-hover); border-color: var(--border); }
+    .icon-btn:active { transform: scale(0.94); }
+    .icon-btn svg { width: 19px; height: 19px; }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-weight: 650;
+      font-size: 15px;
+      letter-spacing: -0.02em;
+      white-space: nowrap;
+    }
+
+    .brand-mark {
+      width: 26px;
+      height: 26px;
+      border-radius: 8px;
+      background: linear-gradient(135deg, rgba(255,255,255,0.16), rgba(255,255,255,0.04));
+      border: 1px solid var(--border-strong);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .status-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--warn);
+      box-shadow: 0 0 10px var(--warn);
+      transition: background 0.25s ease, box-shadow 0.25s ease;
+      flex-shrink: 0;
+    }
+    .status-dot.online { background: var(--ok); box-shadow: 0 0 10px rgba(52, 211, 153, 0.7); }
+    .status-dot.offline { background: var(--err); box-shadow: 0 0 10px rgba(248, 113, 113, 0.7); }
+
+    .dir-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      height: 32px;
+      padding: 0 11px;
+      border-radius: 999px;
+      background: var(--glass-soft);
+      border: 1px solid var(--border);
+      color: var(--text-muted);
+      font-size: 12px;
+      font-family: var(--mono);
+      cursor: pointer;
+      max-width: 155px;
+      transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+    }
+    .dir-pill:hover { background: var(--glass-hover); color: var(--text); border-color: var(--border-strong); }
+    .dir-pill span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .dir-pill svg { width: 14px; height: 14px; flex-shrink: 0; }
+
+    /* Chat area */
+    .chat-scroll {
+      flex: 1;
+      overflow-y: auto;
+      padding: 18px 14px 12px;
+      scroll-behavior: smooth;
+      -webkit-overflow-scrolling: touch;
+    }
+
+    .chat-scroll::-webkit-scrollbar { width: 4px; }
+    .chat-scroll::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.12); border-radius: 99px; }
+
+    /* Empty state */
+    .empty-state {
+      min-height: 100%;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      padding: 24px 16px;
+      gap: 14px;
+    }
+
+    .empty-logo {
+      width: 58px;
+      height: 58px;
+      border-radius: 18px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: linear-gradient(145deg, rgba(255,255,255,0.12), rgba(255,255,255,0.02));
+      border: 1px solid var(--border-strong);
+      box-shadow: 0 20px 50px rgba(0,0,0,0.6), inset 0 1px 0 rgba(255,255,255,0.14);
+    }
+
+    .empty-title {
+      font-size: 22px;
+      font-weight: 650;
+      letter-spacing: -0.03em;
+      margin: 0;
+    }
+
+    .empty-sub {
+      font-size: 13.5px;
+      color: var(--text-muted);
+      max-width: 340px;
+      line-height: 1.5;
+      margin: 0;
+    }
+
+    .starter-grid {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      width: 100%;
+      max-width: 380px;
+      margin-top: 8px;
+    }
+
+    .starter-chip {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      text-align: left;
+      padding: 12px 14px;
+      border-radius: 14px;
+      background: var(--glass-soft);
+      border: 1px solid var(--border);
+      color: var(--text);
+      font-size: 13px;
+      cursor: pointer;
+      backdrop-filter: blur(16px);
+      transition: background 0.16s ease, border-color 0.16s ease, transform 0.12s ease;
+    }
+    .starter-chip:hover { background: var(--glass-hover); border-color: var(--border-strong); }
+    .starter-chip:active { transform: scale(0.985); }
+    .starter-chip svg { width: 16px; height: 16px; color: var(--text-muted); flex-shrink: 0; }
+
+    /* Messages */
+    .msg {
+      display: flex;
+      flex-direction: column;
+      margin-bottom: 16px;
+      animation: fadeUp 0.22s ease;
+    }
+    @keyframes fadeUp {
+      from { opacity: 0; transform: translateY(6px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    .msg.user { align-items: flex-end; }
+    .msg.assistant { align-items: flex-start; }
+
+    .bubble-user {
+      max-width: 84%;
+      padding: 11px 15px;
+      border-radius: 18px 18px 5px 18px;
+      background: linear-gradient(135deg, rgba(255,255,255,0.14), rgba(255,255,255,0.08));
+      border: 1px solid var(--border-strong);
+      color: var(--text);
+      font-size: 14.5px;
+      line-height: 1.5;
+      white-space: pre-wrap;
+      word-break: break-word;
+      backdrop-filter: blur(16px);
+    }
+
+    .msg-assistant-wrap {
+      width: 100%;
+      max-width: 100%;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .msg-meta {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 11.5px;
+      color: var(--text-dim);
+      padding-left: 2px;
+    }
+    .msg-meta-dot { width: 4px; height: 4px; border-radius: 50%; background: var(--text-dim); }
+
+    .bubble-assistant {
+      padding: 13px 15px;
+      border-radius: 18px;
+      background: rgba(18, 18, 24, 0.72);
+      border: 1px solid var(--border);
+      backdrop-filter: blur(20px);
+      font-size: 14.5px;
+      line-height: 1.62;
+      color: var(--text);
+      word-break: break-word;
+    }
+
+    .bubble-assistant p { margin: 0 0 10px; }
+    .bubble-assistant p:last-child { margin-bottom: 0; }
+    .bubble-assistant ul, .bubble-assistant ol { margin: 6px 0 10px; padding-left: 20px; }
+    .bubble-assistant li { margin-bottom: 4px; }
+    .bubble-assistant h1, .bubble-assistant h2, .bubble-assistant h3 {
+      margin: 12px 0 6px;
+      font-weight: 650;
+      letter-spacing: -0.02em;
+    }
+    .bubble-assistant h1 { font-size: 18px; }
+    .bubble-assistant h2 { font-size: 16px; }
+    .bubble-assistant h3 { font-size: 14.5px; }
+    .bubble-assistant a { color: #93c5fd; text-decoration: none; border-bottom: 1px solid rgba(147,197,253,0.35); }
+    .bubble-assistant code {
+      font-family: var(--mono);
+      font-size: 12.8px;
+      background: rgba(255,255,255,0.08);
+      padding: 2px 5px;
+      border-radius: 6px;
+      border: 1px solid rgba(255,255,255,0.07);
+    }
+
+    .code-block {
+      margin: 10px 0;
+      border-radius: 13px;
+      overflow: hidden;
+      background: rgba(4, 4, 7, 0.85);
+      border: 1px solid var(--border);
+    }
+    .code-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 6px 10px;
+      background: rgba(255,255,255,0.04);
+      border-bottom: 1px solid rgba(255,255,255,0.06);
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--text-muted);
+    }
+    .copy-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      background: transparent;
+      border: none;
+      color: var(--text-muted);
+      font-size: 11px;
+      cursor: pointer;
+      padding: 3px 6px;
+      border-radius: 6px;
+    }
+    .copy-btn:hover { color: var(--text); background: rgba(255,255,255,0.08); }
+    .copy-btn svg { width: 13px; height: 13px; }
+    .code-block pre {
+      margin: 0;
+      padding: 11px 12px;
+      overflow-x: auto;
+      font-family: var(--mono);
+      font-size: 12.5px;
+      line-height: 1.5;
+      color: #e4e4ee;
+    }
+    .code-block pre code {
+      background: none;
+      border: none;
+      padding: 0;
+      font-size: inherit;
+    }
+
+    /* Reasoning accordion */
+    .reasoning-box {
+      border-radius: 13px;
+      background: rgba(255, 255, 255, 0.03);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      overflow: hidden;
+    }
+    .reasoning-toggle {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 8px 12px;
+      background: transparent;
+      border: none;
+      color: var(--text-muted);
+      font-size: 12px;
+      font-family: var(--font);
+      cursor: pointer;
+      text-align: left;
+    }
+    .reasoning-toggle-left {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+    }
+    .reasoning-toggle svg { width: 14px; height: 14px; }
+    .reasoning-chevron { transition: transform 0.18s ease; }
+    .reasoning-box.open .reasoning-chevron { transform: rotate(180deg); }
+    .reasoning-content {
+      display: none;
+      padding: 0 12px 10px;
+      font-size: 12.5px;
+      line-height: 1.5;
+      color: var(--text-muted);
+      font-family: var(--mono);
+      white-space: pre-wrap;
+      word-break: break-word;
+      max-height: 220px;
+      overflow-y: auto;
+      border-top: 1px solid rgba(255,255,255,0.05);
+      padding-top: 8px;
+    }
+    .reasoning-box.open .reasoning-content { display: block; }
+
+    /* Tool pills */
+    .tool-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+    .tool-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: rgba(255,255,255,0.045);
+      border: 1px solid var(--border);
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--text-muted);
+    }
+    .tool-pill svg { width: 12px; height: 12px; color: var(--free); }
+
+    .typing-dots {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 4px 2px;
+    }
+    .typing-dots span {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--text-muted);
+      animation: bounce 1.2s infinite ease-in-out;
+    }
+    .typing-dots span:nth-child(2) { animation-delay: 0.16s; }
+    .typing-dots span:nth-child(3) { animation-delay: 0.32s; }
+    @keyframes bounce {
+      0%, 80%, 100% { opacity: 0.25; transform: scale(0.8); }
+      40% { opacity: 1; transform: scale(1); }
+    }
+
+    .error-banner {
+      padding: 10px 13px;
+      border-radius: 12px;
+      background: rgba(248, 113, 113, 0.12);
+      border: 1px solid rgba(248, 113, 113, 0.3);
+      color: #fecaca;
+      font-size: 13px;
+    }
+
+    /* Composer dock */
+    .composer-wrap {
+      flex-shrink: 0;
+      padding: 6px 12px calc(10px + var(--safe-bottom));
+    }
+
+    .composer-card {
+      border-radius: var(--radius-lg);
+      padding: 9px 10px 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .controls-strip {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      overflow-x: auto;
+      padding-bottom: 1px;
+      scrollbar-width: none;
+    }
+    .controls-strip::-webkit-scrollbar { display: none; }
+
+    .ctrl-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      height: 30px;
+      padding: 0 10px;
+      border-radius: 999px;
+      background: var(--glass-soft);
+      border: 1px solid var(--border);
+      color: var(--text-muted);
+      font-size: 12px;
+      font-family: var(--font);
+      white-space: nowrap;
+      cursor: pointer;
+      transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+      flex-shrink: 0;
+    }
+    .ctrl-chip:hover { background: var(--glass-hover); color: var(--text); border-color: var(--border-strong); }
+    .ctrl-chip.active { color: var(--text); border-color: rgba(255,255,255,0.22); background: rgba(255,255,255,0.08); }
+    .ctrl-chip svg { width: 13.5px; height: 13.5px; flex-shrink: 0; }
+
+    .free-tag {
+      font-size: 9.5px;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      padding: 1px 5px;
+      border-radius: 999px;
+      color: var(--free);
+      background: rgba(94, 234, 212, 0.12);
+      border: 1px solid rgba(94, 234, 212, 0.28);
+    }
+
+    .input-row {
+      display: flex;
+      align-items: flex-end;
+      gap: 8px;
+    }
+
+    textarea#promptInput {
+      flex: 1;
+      resize: none;
+      border: none;
+      outline: none;
+      background: transparent;
+      color: var(--text);
+      font-family: var(--font);
+      font-size: 15px;
+      line-height: 1.45;
+      min-height: 24px;
+      max-height: 140px;
+      padding: 6px 6px 6px 8px;
+    }
+    textarea#promptInput::placeholder { color: var(--text-dim); }
+
+    .send-btn {
+      width: 38px;
+      height: 38px;
+      border-radius: 13px;
+      border: 1px solid rgba(255,255,255,0.22);
+      background: #f4f4f7;
+      color: #08080c;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      flex-shrink: 0;
+      transition: transform 0.12s ease, opacity 0.15s ease, background 0.15s ease;
+    }
+    .send-btn:active { transform: scale(0.92); }
+    .send-btn:disabled { opacity: 0.35; cursor: not-allowed; }
+    .send-btn.stop { background: rgba(248,113,113,0.18); border-color: rgba(248,113,113,0.45); color: #fecaca; }
+    .send-btn svg { width: 18px; height: 18px; }
+
+    /* Drawer & Bottom Sheets */
+    .overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 40;
+      background: rgba(0, 0, 0, 0.58);
+      backdrop-filter: blur(6px);
+      -webkit-backdrop-filter: blur(6px);
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.2s ease;
+    }
+    .overlay.show { opacity: 1; pointer-events: auto; }
+
+    .drawer {
+      position: fixed;
+      top: 0;
+      left: 0;
+      bottom: 0;
+      width: min(310px, 84vw);
+      z-index: 50;
+      display: flex;
+      flex-direction: column;
+      background: var(--glass-strong);
+      backdrop-filter: blur(28px) saturate(150%);
+      -webkit-backdrop-filter: blur(28px) saturate(150%);
+      border-right: 1px solid var(--border);
+      padding: calc(14px + var(--safe-top)) 12px calc(14px + var(--safe-bottom));
+      transform: translateX(-104%);
+      transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .drawer.show { transform: translateX(0); }
+
+    .drawer-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 2px 4px 12px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .new-session-btn {
+      margin: 12px 0 10px;
+      height: 40px;
+      width: 100%;
+      border-radius: 12px;
+      border: 1px solid var(--border-strong);
+      background: rgba(255,255,255,0.08);
+      color: var(--text);
+      font-size: 13.5px;
+      font-weight: 550;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      cursor: pointer;
+    }
+    .new-session-btn:hover { background: rgba(255,255,255,0.13); }
+    .new-session-btn svg { width: 16px; height: 16px; }
+
+    .session-list {
+      flex: 1;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .session-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      padding: 9px 10px;
+      border-radius: 11px;
+      border: 1px solid transparent;
+      cursor: pointer;
+      color: var(--text-muted);
+      font-size: 13px;
+    }
+    .session-item:hover { background: var(--glass-soft); color: var(--text); }
+    .session-item.active { background: var(--glass-hover); border-color: var(--border); color: var(--text); }
+    .session-title { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .session-del {
+      width: 26px; height: 26px; border-radius: 8px; border: none; background: transparent;
+      color: var(--text-dim); cursor: pointer; display: inline-flex; align-items: center; justify-content: center;
+    }
+    .session-del:hover { color: var(--err); background: rgba(248,113,113,0.12); }
+    .session-del svg { width: 14px; height: 14px; }
+
+    .drawer-foot {
+      margin-top: 10px;
+      padding-top: 10px;
+      border-top: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      font-size: 11.5px;
+      color: var(--text-dim);
+    }
+    .drawer-stat {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .drawer-stat code {
+      font-family: var(--mono);
+      color: var(--text-muted);
+      font-size: 11px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      max-width: 170px;
+    }
+
+    /* Bottom sheets */
+    .sheet {
+      position: fixed;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      max-width: 640px;
+      margin: 0 auto;
+      z-index: 50;
+      border-radius: 24px 24px 0 0;
+      background: var(--glass-strong);
+      backdrop-filter: blur(28px) saturate(150%);
+      -webkit-backdrop-filter: blur(28px) saturate(150%);
+      border: 1px solid var(--border-strong);
+      border-bottom: none;
+      padding: 10px 14px calc(18px + var(--safe-bottom));
+      max-height: 78dvh;
+      display: flex;
+      flex-direction: column;
+      transform: translateY(105%);
+      transition: transform 0.25s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .sheet.show { transform: translateY(0); }
+
+    .sheet-handle {
+      width: 38px;
+      height: 4px;
+      border-radius: 99px;
+      background: rgba(255,255,255,0.22);
+      margin: 0 auto 12px;
+      flex-shrink: 0;
+    }
+
+    .sheet-title-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 10px;
+    }
+    .sheet-title {
+      font-size: 15.5px;
+      font-weight: 650;
+      margin: 0;
+    }
+
+    .sheet-search {
+      width: 100%;
+      height: 38px;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      background: rgba(255,255,255,0.05);
+      color: var(--text);
+      padding: 0 12px;
+      font-size: 13.5px;
+      outline: none;
+      margin-bottom: 10px;
+      font-family: var(--font);
+    }
+    .sheet-search:focus { border-color: var(--border-strong); }
+
+    .sheet-list {
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      flex: 1;
+    }
+
+    .option-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 11px 12px;
+      border-radius: 13px;
+      border: 1px solid var(--border);
+      background: var(--glass-soft);
+      color: var(--text);
+      cursor: pointer;
+      text-align: left;
+      transition: background 0.14s ease, border-color 0.14s ease;
+    }
+    .option-row:hover { background: var(--glass-hover); border-color: var(--border-strong); }
+    .option-row.selected { border-color: rgba(255,255,255,0.34); background: rgba(255,255,255,0.1); }
+    .option-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+    .option-name { font-size: 13.5px; font-weight: 560; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .option-sub { font-size: 11.5px; color: var(--text-dim); font-family: var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .option-badges { display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0; }
+    .option-badges svg { width: 16px; height: 16px; color: var(--ok); }
+
+    .dir-actions {
+      display: flex;
+      gap: 8px;
+      margin-bottom: 10px;
+    }
+    .dir-actions input {
+      flex: 1;
+      height: 36px;
+      border-radius: 11px;
+      border: 1px solid var(--border);
+      background: rgba(255,255,255,0.05);
+      color: var(--text);
+      font-family: var(--mono);
+      font-size: 12px;
+      padding: 0 10px;
+      outline: none;
+    }
+    .btn-primary {
+      height: 36px;
+      padding: 0 14px;
+      border-radius: 11px;
+      border: none;
+      background: #f4f4f7;
+      color: #08080c;
+      font-size: 12.5px;
+      font-weight: 600;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .btn-ghost {
+      height: 32px;
+      padding: 0 10px;
+      border-radius: 9px;
+      border: 1px solid var(--border);
+      background: var(--glass-soft);
+      color: var(--text-muted);
+      font-size: 12px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+    }
+    .btn-ghost:hover { color: var(--text); background: var(--glass-hover); }
+    .btn-ghost svg { width: 14px; height: 14px; }
+
+    /* Toast */
+    .toast {
+      position: fixed;
+      top: calc(64px + var(--safe-top));
+      left: 50%;
+      transform: translateX(-50%) translateY(-12px);
+      z-index: 80;
+      padding: 8px 14px;
+      border-radius: 999px;
+      font-size: 12.5px;
+      color: var(--text);
+      background: rgba(18, 18, 26, 0.92);
+      border: 1px solid var(--border-strong);
+      backdrop-filter: blur(18px);
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.2s ease, transform 0.2s ease;
+      white-space: nowrap;
+    }
+    .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+    @media (min-width: 720px) {
+      .topbar { margin-top: 14px; }
+      .chat-scroll { padding: 22px 18px 14px; }
+      .composer-wrap { padding: 8px 16px 16px; }
+      .sheet { border-radius: 22px; bottom: 20px; border-bottom: 1px solid var(--border-strong); }
+    }
+  
+    /* Mode Switcher */
+    .mode-bar {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      margin: 8px 12px 0;
+      padding: 4px;
+      border-radius: 14px;
+      background: var(--glass);
+      border: 1px solid var(--border);
+      backdrop-filter: blur(20px);
+      -webkit-backdrop-filter: blur(20px);
+      flex-shrink: 0;
+    }
+    .mode-tab {
+      flex: 1;
+      height: 32px;
+      border-radius: 10px;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--text-muted);
+      font-family: var(--font);
+      font-size: 12.5px;
+      font-weight: 560;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      cursor: pointer;
+      transition: background 0.16s ease, color 0.16s ease, border-color 0.16s ease;
+    }
+    .mode-tab svg { width: 14px; height: 14px; }
+    .mode-tab.active {
+      background: rgba(255,255,255,0.11);
+      color: var(--text);
+      border-color: var(--border-strong);
+    }
+    .mode-badge {
+      min-width: 17px;
+      height: 17px;
+      padding: 0 5px;
+      border-radius: 999px;
+      font-size: 10px;
+      font-weight: 700;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      background: rgba(52, 211, 153, 0.2);
+      color: var(--ok);
+      border: 1px solid rgba(52, 211, 153, 0.35);
+    }
+
+    /* Views */
+    .panel-view {
+      display: none;
+      flex: 1;
+      overflow-y: auto;
+      padding: 14px 12px calc(18px + var(--safe-bottom));
+      -webkit-overflow-scrolling: touch;
+    }
+    .panel-view.active { display: block; }
+    .view-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 12px;
+      padding: 0 2px;
+    }
+    .view-title { font-size: 15.5px; font-weight: 650; margin: 0; }
+    .view-sub { font-size: 12px; color: var(--text-dim); margin: 2px 0 0; }
+
+    /* Agent Cards */
+    .agent-grid {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .agent-card {
+      padding: 13px;
+      border-radius: 18px;
+      background: var(--glass);
+      border: 1px solid var(--border);
+      backdrop-filter: blur(22px);
+      -webkit-backdrop-filter: blur(22px);
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      box-shadow: 0 10px 30px rgba(0,0,0,0.35);
+    }
+    .agent-card-top {
+      display: flex;
+      align-items: center;
+      gap: 11px;
+    }
+    .agent-avatar {
+      width: 42px;
+      height: 42px;
+      border-radius: 13px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      border: 1px solid rgba(255,255,255,0.16);
+      background: rgba(255,255,255,0.06);
+    }
+    .agent-avatar svg { width: 20px; height: 20px; }
+    .agent-info { flex: 1; min-width: 0; }
+    .agent-name-row { display: flex; align-items: center; gap: 7px; }
+    .agent-name { font-size: 14.5px; font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .agent-role { font-size: 12px; color: var(--text-muted); margin-top: 1px; }
+    .agent-meta-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      align-items: center;
+    }
+    .status-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      height: 22px;
+      padding: 0 8px;
+      border-radius: 999px;
+      font-size: 10.5px;
+      font-weight: 600;
+      letter-spacing: 0.02em;
+      border: 1px solid var(--border);
+      background: rgba(255,255,255,0.05);
+      color: var(--text-muted);
+      flex-shrink: 0;
+    }
+    .status-pill.running { color: var(--ok); border-color: rgba(52,211,153,0.4); background: rgba(52,211,153,0.12); }
+    .status-pill.completed { color: #93c5fd; border-color: rgba(147,197,253,0.35); background: rgba(147,197,253,0.1); }
+    .status-pill.error { color: #fecaca; border-color: rgba(248,113,113,0.4); background: rgba(248,113,113,0.14); }
+    .status-pill.stopped { color: var(--warn); border-color: rgba(251,191,36,0.35); background: rgba(251,191,36,0.1); }
+    .agent-preview {
+      font-size: 12.2px;
+      color: var(--text-muted);
+      line-height: 1.45;
+      background: rgba(255,255,255,0.03);
+      border: 1px solid rgba(255,255,255,0.06);
+      border-radius: 11px;
+      padding: 8px 10px;
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+    }
+    .agent-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+    .btn-agent {
+      height: 32px;
+      padding: 0 11px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--glass-soft);
+      color: var(--text);
+      font-family: var(--font);
+      font-size: 12px;
+      font-weight: 540;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      cursor: pointer;
+    }
+    .btn-agent:hover { background: var(--glass-hover); border-color: var(--border-strong); }
+    .btn-agent.start { background: #f4f4f7; color: #08080c; border-color: transparent; font-weight: 620; }
+    .btn-agent.stop { background: rgba(248,113,113,0.16); color: #fecaca; border-color: rgba(248,113,113,0.42); }
+    .btn-agent.danger { color: var(--text-dim); margin-left: auto; }
+    .btn-agent.danger:hover { color: var(--err); border-color: rgba(248,113,113,0.35); background: rgba(248,113,113,0.1); }
+    .btn-agent svg { width: 13.5px; height: 13.5px; }
+
+    /* Tradeplace sections */
+    .tp-section {
+      padding: 13px;
+      border-radius: 18px;
+      background: var(--glass);
+      border: 1px solid var(--border);
+      margin-bottom: 12px;
+    }
+    .tp-list { display: flex; flex-direction: column; gap: 7px; margin-top: 8px; }
+    .tp-item {
+      padding: 10px 11px;
+      border-radius: 12px;
+      background: var(--glass-soft);
+      border: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .tp-item-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .tp-key { font-family: var(--mono); font-size: 12px; color: var(--text); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .tp-author { font-size: 10.5px; color: var(--free); background: rgba(94,234,212,0.1); border: 1px solid rgba(94,234,212,0.22); padding: 1px 6px; border-radius: 999px; flex-shrink: 0; }
+    .tp-val { font-size: 12.5px; color: var(--text-muted); line-height: 1.45; white-space: pre-wrap; word-break: break-word; max-height: 92px; overflow: hidden; }
+
+    /* Form fields in sheets */
+    .field { display: flex; flex-direction: column; gap: 5px; margin-bottom: 10px; }
+    .field label { font-size: 11.5px; color: var(--text-muted); font-weight: 540; }
+    .field input, .field textarea, .field select {
+      width: 100%;
+      border-radius: 11px;
+      border: 1px solid var(--border);
+      background: rgba(255,255,255,0.05);
+      color: var(--text);
+      font-family: var(--font);
+      font-size: 13.5px;
+      padding: 9px 11px;
+      outline: none;
+    }
+    .field textarea { min-height: 76px; resize: vertical; line-height: 1.45; }
+    .field select option { background: #101016; color: #f4f4f7; }
+    .picker-row { display: flex; gap: 7px; flex-wrap: wrap; }
+    .avatar-opt {
+      width: 38px; height: 38px; border-radius: 11px;
+      border: 1px solid var(--border);
+      background: var(--glass-soft);
+      color: var(--text-muted);
+      display: inline-flex; align-items: center; justify-content: center;
+      cursor: pointer;
+    }
+    .avatar-opt.selected { border-color: #f4f4f7; color: var(--text); background: rgba(255,255,255,0.12); }
+    .avatar-opt svg { width: 18px; height: 18px; }
+    .color-opt {
+      width: 28px; height: 28px; border-radius: 999px;
+      border: 2px solid transparent; cursor: pointer;
+    }
+    .color-opt.selected { border-color: #ffffff; transform: scale(1.1); }
+    .toggle-row {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 8px 0; font-size: 13px; color: var(--text-muted);
+    }
+
+
+    /* === ZeroCode Customization Theme Engine === */
+    :root {
+      --accent-color: #818cf8;
+      --accent-soft: rgba(129, 140, 248, 0.16);
+      --accent-border: rgba(129, 140, 248, 0.38);
+      --bg-glow-1: rgba(99, 102, 241, 0.14);
+      --bg-glow-2: rgba(45, 212, 191, 0.08);
+      --glass-rgb: 16, 16, 22;
+      --glass-alpha: 0.72;
+      --glass-blur: 22px;
+      --radius-ui: 18px;
+      --ui-scale: 1;
+    }
+
+    body::before {
+      background-image:
+        radial-gradient(circle at 18% 12%, var(--bg-glow-1), transparent 42%),
+        radial-gradient(circle at 85% 86%, var(--bg-glow-2), transparent 40%),
+        radial-gradient(var(--bg-dot) 1px, transparent 1px);
+      background-size: 100% 100%, 100% 100%, 22px 22px;
+    }
+    body[data-bg-pattern="grid"]::before {
+      background-image:
+        radial-gradient(circle at 18% 12%, var(--bg-glow-1), transparent 42%),
+        radial-gradient(circle at 85% 86%, var(--bg-glow-2), transparent 40%),
+        linear-gradient(var(--bg-dot) 1px, transparent 1px),
+        linear-gradient(90deg, var(--bg-dot) 1px, transparent 1px);
+      background-size: 100% 100%, 100% 100%, 28px 28px, 28px 28px;
+    }
+    body[data-bg-pattern="glow"]::before {
+      background-image:
+        radial-gradient(circle at 16% 12%, var(--bg-glow-1), transparent 46%),
+        radial-gradient(circle at 84% 88%, var(--bg-glow-2), transparent 44%);
+      background-size: 100% 100%, 100% 100%;
+    }
+    body[data-bg-pattern="solid"]::before {
+      background-image: none;
+    }
+
+    body[data-theme-mode="light"]::after {
+      background: radial-gradient(circle at 50% 50%, transparent 55%, rgba(15, 23, 42, 0.06) 100%);
+    }
+    body[data-theme-mode="light"] .glass,
+    body[data-theme-mode="light"] .tp-section,
+    body[data-theme-mode="light"] .agent-card,
+    body[data-theme-mode="light"] .cust-card {
+      box-shadow: 0 8px 28px rgba(15, 23, 42, 0.07), inset 0 1px 0 rgba(255, 255, 255, 0.65);
+    }
+    body[data-theme-mode="light"] .field input,
+    body[data-theme-mode="light"] .field textarea,
+    body[data-theme-mode="light"] .field select {
+      background: rgba(15, 23, 42, 0.04);
+      color: var(--text);
+    }
+    body[data-theme-mode="light"] .field select option {
+      background: #ffffff;
+      color: #141824;
+    }
+    body[data-theme-mode="light"] .cust-code {
+      background: rgba(15, 23, 42, 0.06);
+      color: #1e293b;
+      border-color: rgba(15, 23, 42, 0.12);
+    }
+    body[data-theme-mode="light"] .cust-subtab.active {
+      background: var(--accent-soft);
+      color: var(--accent-color);
+      border-color: var(--accent-border);
+    }
+
+    .glass {
+      background: rgba(var(--glass-rgb), var(--glass-alpha));
+      backdrop-filter: blur(var(--glass-blur)) saturate(145%);
+      -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(145%);
+      border-radius: var(--radius-ui);
+    }
+    .icon-btn.active {
+      background: var(--accent-soft);
+      border-color: var(--accent-border);
+      color: var(--accent-color);
+    }
+    .ctrl-chip.active,
+    .mode-tab.active {
+      border-color: var(--accent-border);
+      background: var(--accent-soft);
+    }
+    .send-btn, .btn-primary {
+      background: var(--accent-color);
+      color: #09090d;
+    }
+    body[data-accent-dark="true"] .send-btn,
+    body[data-accent-dark="true"] .btn-primary {
+      color: #ffffff;
+    }
+
+    /* Customization View */
+    .cust-subtabs {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 6px;
+      margin-bottom: 12px;
+    }
+    .cust-subtab {
+      height: 36px;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      background: var(--glass-soft);
+      color: var(--text-muted);
+      font-family: var(--font);
+      font-size: 12px;
+      font-weight: 560;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+      cursor: pointer;
+      transition: all 0.15s ease;
+      padding: 0 6px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .cust-subtab svg { width: 14px; height: 14px; flex-shrink: 0; }
+    .cust-subtab.active {
+      background: var(--accent-soft);
+      border-color: var(--accent-border);
+      color: var(--text);
+    }
+    .cust-pane { display: none; flex-direction: column; gap: 11px; }
+    .cust-pane.active { display: flex; }
+
+    .cust-card {
+      padding: 13px;
+      border-radius: var(--radius-ui);
+      background: rgba(var(--glass-rgb), var(--glass-alpha));
+      border: 1px solid var(--border);
+      backdrop-filter: blur(var(--glass-blur));
+      -webkit-backdrop-filter: blur(var(--glass-blur));
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.32);
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+    }
+    .cust-card-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .cust-card-title {
+      font-size: 13.5px;
+      font-weight: 650;
+      margin: 0;
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+    }
+    .cust-card-title svg { width: 15px; height: 15px; color: var(--accent-color); }
+    .cust-note {
+      font-size: 12px;
+      color: var(--text-muted);
+      line-height: 1.48;
+      margin: 0;
+    }
+    .cust-code-wrap {
+      position: relative;
+    }
+    .cust-code {
+      margin: 0;
+      padding: 10px 11px;
+      border-radius: 11px;
+      background: rgba(4, 4, 9, 0.72);
+      border: 1px solid var(--border);
+      font-family: var(--mono);
+      font-size: 11.5px;
+      line-height: 1.48;
+      color: #e4e4ec;
+      white-space: pre-wrap;
+      word-break: break-all;
+      overflow-x: auto;
+    }
+    .cust-copy-btn {
+      position: absolute;
+      top: 7px;
+      right: 7px;
+      height: 24px;
+      padding: 0 8px;
+      border-radius: 7px;
+      border: 1px solid var(--border);
+      background: rgba(255,255,255,0.08);
+      color: var(--text);
+      font-size: 10.5px;
+      font-family: var(--font);
+      cursor: pointer;
+    }
+    .cust-copy-btn:hover { background: var(--accent-soft); border-color: var(--accent-border); }
+
+    .cust-item {
+      padding: 10px 11px;
+      border-radius: 13px;
+      background: var(--glass-soft);
+      border: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .cust-item.disabled { opacity: 0.58; }
+    .cust-item-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .cust-item-name {
+      font-size: 13px;
+      font-weight: 620;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .cust-item-url {
+      font-family: var(--mono);
+      font-size: 11.2px;
+      color: var(--text-dim);
+      word-break: break-all;
+    }
+    .cust-item-body {
+      font-size: 12px;
+      color: var(--text-muted);
+      line-height: 1.42;
+      white-space: pre-wrap;
+      word-break: break-word;
+      display: -webkit-box;
+      -webkit-line-clamp: 3;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+    }
+    .cust-item-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      align-items: center;
+    }
+
+    .cust-chip-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+    .preset-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 8px;
+    }
+    .preset-card {
+      padding: 9px 10px;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      background: var(--glass-soft);
+      color: var(--text);
+      font-family: var(--font);
+      font-size: 12px;
+      font-weight: 560;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      cursor: pointer;
+      text-align: left;
+      transition: all 0.14s ease;
+    }
+    .preset-card:hover { border-color: var(--border-strong); }
+    .preset-card.active {
+      border-color: var(--accent-color);
+      background: var(--accent-soft);
+    }
+    .preset-swatch {
+      width: 24px;
+      height: 24px;
+      border-radius: 8px;
+      flex-shrink: 0;
+      border: 1px solid rgba(255,255,255,0.22);
+      position: relative;
+      overflow: hidden;
+    }
+    .preset-swatch::after {
+      content: "";
+      position: absolute;
+      right: 0;
+      bottom: 0;
+      width: 11px;
+      height: 11px;
+      border-radius: 4px 0 0 0;
+      background: var(--sw-accent, #818cf8);
+    }
+
+    .color-field-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+    }
+    .color-input-box {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      padding: 8px;
+      border-radius: 11px;
+      background: var(--glass-soft);
+      border: 1px solid var(--border);
+      font-size: 11px;
+      color: var(--text-muted);
+    }
+    .color-input-box input[type="color"] {
+      width: 100%;
+      height: 30px;
+      border: none;
+      background: transparent;
+      cursor: pointer;
+      padding: 0;
+    }
+    .color-hex {
+      font-family: var(--mono);
+      font-size: 10.5px;
+      color: var(--text);
+    }
+
+    .slider-row {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .slider-head {
+      display: flex;
+      justify-content: space-between;
+      font-size: 12px;
+      color: var(--text-muted);
+    }
+    .slider-head strong {
+      font-family: var(--mono);
+      font-size: 11.5px;
+      color: var(--text);
+      font-weight: 600;
+    }
+    .slider-row input[type="range"] {
+      width: 100%;
+      accent-color: var(--accent-color);
+      cursor: pointer;
+    }
+    .pattern-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 6px;
+    }
+    .pattern-opt {
+      height: 34px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--glass-soft);
+      color: var(--text-muted);
+      font-family: var(--font);
+      font-size: 11.5px;
+      cursor: pointer;
+    }
+    .pattern-opt.active {
+      border-color: var(--accent-color);
+      background: var(--accent-soft);
+      color: var(--text);
+    }
+    .cust-step-list {
+      margin: 0;
+      padding-left: 16px;
+      font-size: 12px;
+      color: var(--text-muted);
+      line-height: 1.5;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .cust-step-list code {
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--text);
+      background: var(--glass-soft);
+      padding: 1px 4px;
+      border-radius: 4px;
+    }
+    .mcp-test-out {
+      font-family: var(--mono);
+      font-size: 11px;
+      line-height: 1.42;
+      max-height: 190px;
+      overflow-y: auto;
+      padding: 9px 10px;
+      border-radius: 10px;
+      background: rgba(4, 4, 9, 0.78);
+      border: 1px solid var(--border);
+      color: #d4d4e0;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+    @media (max-width: 420px) {
+      .cust-subtab span { font-size: 11px; }
+      .preset-grid { grid-template-columns: 1fr 1fr; }
+      .color-field-grid { grid-template-columns: repeat(3, 1fr); }
+    }
+
+    /* === ZeroCode APK: native foreground-service panel === */
+    .native-btn { display: none; }
+    .native-btn.visible { display: inline-flex; position: relative; }
+    .native-btn.visible::after {
+      content: "";
+      position: absolute;
+      top: 7px;
+      right: 7px;
+      width: 7px;
+      height: 7px;
+      border-radius: 999px;
+      background: var(--ok);
+      box-shadow: 0 0 8px rgba(52, 211, 153, 0.75);
+    }
+    .native-btn.warn::after { background: var(--warn); box-shadow: 0 0 8px rgba(251, 191, 36, 0.75); }
+    .native-card {
+      border: 1px solid var(--border);
+      background: var(--glass-soft);
+      border-radius: 15px;
+      padding: 12px;
+    }
+    .native-hero {
+      background: linear-gradient(135deg, rgba(129, 140, 248, 0.16), rgba(94, 234, 212, 0.07));
+      border-color: var(--accent-border);
+    }
+    .native-hero-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 8px;
+    }
+    .native-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 11px;
+      font-weight: 650;
+      padding: 4px 9px;
+      border-radius: 999px;
+      background: rgba(0, 0, 0, 0.28);
+      border: 1px solid var(--border);
+      color: var(--text-muted);
+    }
+    .native-pill::before {
+      content: "";
+      width: 7px;
+      height: 7px;
+      border-radius: 999px;
+      background: var(--text-dim);
+    }
+    .native-pill.ok { color: var(--ok); border-color: rgba(52, 211, 153, 0.36); }
+    .native-pill.ok::before { background: var(--ok); box-shadow: 0 0 8px rgba(52, 211, 153, 0.8); }
+    .native-pill.warn { color: var(--warn); border-color: rgba(251, 191, 36, 0.36); }
+    .native-pill.warn::before { background: var(--warn); }
+    .native-pill.err { color: var(--err); border-color: rgba(248, 113, 113, 0.36); }
+    .native-pill.err::before { background: var(--err); }
+    .native-ver { font-family: var(--mono); font-size: 10.5px; color: var(--text-dim); }
+    .native-headline { font-size: 14.5px; font-weight: 620; margin-bottom: 3px; }
+    .native-sub { font-size: 11.5px; color: var(--text-muted); line-height: 1.45; }
+    .native-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 8px;
+    }
+    .native-stat {
+      border: 1px solid var(--border);
+      background: var(--glass-soft);
+      border-radius: 12px;
+      padding: 9px 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+      min-width: 0;
+    }
+    .native-stat span { font-size: 10.5px; color: var(--text-dim); text-transform: uppercase; letter-spacing: 0.04em; }
+    .native-stat code {
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--text);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .native-stat code.ok { color: var(--ok); }
+    .native-stat code.warn { color: var(--warn); }
+    .native-stat code.err { color: var(--err); }
+    .native-toggle {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 10px 0;
+      border-bottom: 1px solid var(--border);
+    }
+    .native-toggle:first-child { padding-top: 0; }
+    .native-toggle:last-child { border-bottom: none; padding-bottom: 0; }
+    .native-toggle > div { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+    .native-toggle strong { font-size: 12.5px; font-weight: 580; color: var(--text); }
+    .native-toggle span { font-size: 11px; color: var(--text-dim); line-height: 1.4; }
+    .native-switch {
+      width: 48px;
+      height: 28px;
+      border-radius: 999px;
+      border: 1px solid var(--border-strong);
+      background: rgba(255, 255, 255, 0.08);
+      position: relative;
+      flex-shrink: 0;
+      cursor: pointer;
+      transition: background 0.18s ease, border-color 0.18s ease;
+    }
+    .native-switch::after {
+      content: "";
+      position: absolute;
+      top: 3px;
+      left: 3px;
+      width: 20px;
+      height: 20px;
+      border-radius: 999px;
+      background: #e8e8ef;
+      transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .native-switch.on { background: var(--accent-color); border-color: var(--accent-color); }
+    .native-switch.on::after { transform: translateX(20px); background: #ffffff; }
+    .native-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+    .native-actions button {
+      flex: 1 1 140px;
+      height: 38px;
+      border-radius: 11px;
+      border: 1px solid var(--border);
+      background: var(--glass-soft);
+      color: var(--text);
+      font-family: var(--font);
+      font-size: 12px;
+      font-weight: 560;
+      cursor: pointer;
+    }
+    .native-actions button:active { background: var(--glass-hover); }
+    .native-actions button.native-primary { background: #f4f4f7; color: #08080c; border-color: transparent; }
+    .native-actions button.native-danger { color: #fecaca; border-color: rgba(248, 113, 113, 0.32); }
+    .native-logs {
+      margin: 0;
+      font-family: var(--mono);
+      font-size: 10.5px;
+      line-height: 1.45;
+      color: #cfcfe0;
+      background: rgba(3, 3, 7, 0.82);
+      border: 1px solid var(--border);
+      border-radius: 11px;
+      padding: 10px;
+      max-height: 210px;
+      overflow: auto;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+    .native-tip {
+      font-size: 11px;
+      color: var(--text-dim);
+      line-height: 1.45;
+      padding: 0 2px;
+    }
+  </style>
+
+</head>
+<body>
+  <div class="app">
+    <!-- Top Glass Bar -->
+    <header class="topbar glass">
+      <div class="topbar-left">
+        <button class="icon-btn" id="openDrawerBtn" aria-label="Сессии">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+            <line x1="4" y1="7" x2="20" y2="7"/>
+            <line x1="4" y1="12" x2="15" y2="12"/>
+            <line x1="4" y1="17" x2="18" y2="17"/>
+          </svg>
+        </button>
+        <div class="brand">
+          <span class="brand-mark">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <polyline points="8 9 4 12 8 15"/>
+              <polyline points="16 9 20 12 16 15"/>
+              <line x1="13" y1="6" x2="11" y2="18"/>
+            </svg>
+          </span>
+          <span>ZeroCode</span>
+          <span class="status-dot" id="statusDot" title="Статус OpenCode"></span>
+        </div>
+      </div>
+
+      <div class="topbar-right">
+        <button class="dir-pill" id="topDirBtn" title="Рабочая папка">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>
+          </svg>
+          <span id="topDirLabel">project</span>
+        </button>
+                <button class="icon-btn" id="openSettingsBtn" aria-label="Настройки ZeroCode Customization" title="ZeroCode Customization">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="3"/>
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
+          </svg>
+        </button>
+        <button class="icon-btn" id="openTerminalBtn" aria-label="Termux терминал" title="Termux терминал">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="4 17 10 11 4 5"/>
+            <line x1="12" y1="19" x2="20" y2="19"/>
+          </svg>
+        </button>
+        <button class="icon-btn native-btn" id="nativeModeBtn" aria-label="ZeroCode APK: фоновый режим" title="ZeroCode APK: фоновый режим">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="6" y="2.5" width="12" height="19" rx="3"/>
+            <path d="M9.5 6.5h5"/>
+            <path d="M13 10.5l-3 4h4l-3 4"/>
+          </svg>
+        </button>
+        <button class="icon-btn" id="newChatTopBtn" aria-label="Новый чат" title="Новый чат">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 5v14M5 12h14"/>
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- Chat Area -->
+        <!-- Mode Switcher -->
+    <nav class="mode-bar" aria-label="Режимы ZeroCode">
+      <button class="mode-tab active" data-mode="chat" type="button">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>
+        </svg>
+        <span>Чат</span>
+      </button>
+      <button class="mode-tab" data-mode="agents" type="button">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="4" y="4" width="16" height="16" rx="4"/>
+          <circle cx="9.5" cy="11" r="1.2" fill="currentColor" stroke="none"/>
+          <circle cx="14.5" cy="11" r="1.2" fill="currentColor" stroke="none"/>
+          <path d="M9 15.5h6"/>
+        </svg>
+        <span>Агенты</span>
+        <span class="mode-badge" id="runningAgentsBadge" style="display:none;">0</span>
+      </button>
+      <button class="mode-tab" data-mode="tradeplace" type="button">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <ellipse cx="12" cy="5" rx="8" ry="3"/>
+          <path d="M4 5v7c0 1.66 3.58 3 8 3s8-1.34 8-3V5"/>
+          <path d="M4 12v7c0 1.66 3.58 3 8 3s8-1.34 8-3v-7"/>
+        </svg>
+        <span>Tradeplace</span>
+      </button>
+    </nav>
+
+    <main class="chat-scroll" id="chatScroll">
+      <div class="empty-state" id="emptyState">
+        <div class="empty-logo">
+          <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="8 9 4 12 8 15"/>
+            <polyline points="16 9 20 12 16 15"/>
+            <line x1="13" y1="6" x2="11" y2="18"/>
+          </svg>
+        </div>
+        <h1 class="empty-title">ZeroCode</h1>
+        <p class="empty-sub">Мобильный веб-интерфейс поверх локального <code>opencode serve</code>. Выбери модель, уровень рассуждения и рабочую папку.</p>
+        <div class="starter-grid">
+          <button class="starter-chip" data-prompt="Покажи структуру файлов в текущей рабочей папке и коротко объясни проект.">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>
+            </svg>
+            <span>Разобрать структуру текущей папки</span>
+          </button>
+          <button class="starter-chip" data-prompt="Найди возможные баги или узкие места в коде и предложи улучшения.">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="11" cy="11" r="7"/>
+              <line x1="21" y1="21" x2="16.65" y2="16.65"/>
+            </svg>
+            <span>Провести аудит и найти баги</span>
+          </button>
+          <button class="starter-chip" data-prompt="Напиши чистый минимальный HTTP-скрипт на Python с обработкой ошибок.">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <polyline points="4 17 10 11 4 5"/>
+              <line x1="12" y1="19" x2="20" y2="19"/>
+            </svg>
+            <span>Создать новый скрипт в проекте</span>
+          </button>
+        </div>
+      </div>
+      <div id="messagesContainer"></div>
+    </main>
+
+    <!-- Bottom Floating Glass Composer -->
+    <footer class="composer-wrap">
+      <div class="composer-card glass">
+        <div class="controls-strip">
+          <button class="ctrl-chip active" id="modelBtn">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="4" y="4" width="16" height="16" rx="4"/>
+              <rect x="9" y="9" width="6" height="6" rx="1"/>
+              <line x1="9" y1="2" x2="9" y2="4"/>
+              <line x1="15" y1="2" x2="15" y2="4"/>
+              <line x1="9" y1="20" x2="9" y2="22"/>
+              <line x1="15" y1="20" x2="15" y2="22"/>
+            </svg>
+            <span id="modelLabel">Выбор модели</span>
+            <span class="free-tag" id="modelFreeTag" style="display:none;">FREE</span>
+          </button>
+
+          <button class="ctrl-chip" id="reasonBtn">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M9.5 2A2.5 2.5 0 0 1 12 4.5v15a2.5 2.5 0 0 1-4.96.44 2.5 2.5 0 0 1-2.96-3.08 3 3 0 0 1-.34-5.58 2.5 2.5 0 0 1 1.32-4.24 2.5 2.5 0 0 1 4.44-2.04z"/>
+              <path d="M14.5 2A2.5 2.5 0 0 0 12 4.5v15a2.5 2.5 0 0 0 4.96.44 2.5 2.5 0 0 0 2.96-3.08 3 3 0 0 0 .34-5.58 2.5 2.5 0 0 0-1.32-4.24 2.5 2.5 0 0 0-4.44-2.04z"/>
+            </svg>
+            <span id="reasonLabel">Рассуждение: Средне</span>
+          </button>
+
+          <button class="ctrl-chip" id="composerDirBtn">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>
+            </svg>
+            <span id="composerDirLabel">Папка</span>
+          </button>
+        </div>
+
+        <div class="input-row">
+          <textarea id="promptInput" rows="1" placeholder="Спроси OpenCode или поставь задачу..."></textarea>
+          <button class="send-btn" id="sendBtn" aria-label="Отправить">
+            <svg id="sendIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <line x1="12" y1="19" x2="12" y2="5"/>
+              <polyline points="5 12 12 5 19 12"/>
+            </svg>
+            <svg id="stopIcon" viewBox="0 0 24 24" fill="currentColor" style="display:none;">
+              <rect x="6" y="6" width="12" height="12" rx="2.5"/>
+            </svg>
+          </button>
+        </div>
+      </div>
+    </footer>
+    <!-- Agents View (Profiles + Controller + Runtime) -->
+    <section class="panel-view" id="agentsView">
+      <div class="view-head">
+        <div>
+          <h2 class="view-title">Агенты</h2>
+          <p class="view-sub">Профили, запуск и контроль выполнения через OpenCode</p>
+        </div>
+        <button class="btn-primary" id="newAgentBtn" type="button">+ Агент</button>
+      </div>
+      <div class="agent-grid" id="agentGrid"></div>
+    </section>
+
+    <!-- Tradeplace View (Shared Context + Files) -->
+    <section class="panel-view" id="tradeplaceView">
+      <div class="view-head">
+        <div>
+          <h2 class="view-title">Tradeplace</h2>
+          <p class="view-sub" id="tpDirSub">Общий контекст и файлы для всех агентов</p>
+        </div>
+        <button class="btn-ghost" id="refreshTpBtn" type="button">Обновить</button>
+      </div>
+
+      <div class="tp-section">
+        <div class="sheet-title-row" style="margin-bottom:4px;">
+          <h3 class="sheet-title" style="font-size:14px;">Общий контекст</h3>
+          <button class="btn-ghost" id="addCtxBtn" type="button">+ Запись</button>
+        </div>
+        <div class="tp-list" id="tpContextList"></div>
+      </div>
+
+      <div class="tp-section">
+        <div class="sheet-title-row" style="margin-bottom:4px;">
+          <h3 class="sheet-title" style="font-size:14px;">Общие файлы</h3>
+          <button class="btn-ghost" id="addFileBtn" type="button">+ Файл</button>
+        </div>
+        <div class="tp-list" id="tpFilesList"></div>
+      </div>
+    </section>
+
+    <!-- ZeroCode Customization Settings View -->
+    <section class="panel-view" id="settingsView">
+      <div class="view-head">
+        <div>
+          <h2 class="view-title">ZeroCode Customization</h2>
+          <p class="view-sub">MCP по ссылке, Skillы, системные промпты и тема интерфейса</p>
+        </div>
+        <button class="btn-ghost" id="closeSettingsBtn" type="button">В чат</button>
+      </div>
+
+      <div class="cust-subtabs" role="tablist" aria-label="Разделы настроек">
+        <button class="cust-subtab active" data-cust-tab="mcp" type="button">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/>
+            <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>
+          </svg>
+          <span>MCP</span>
+        </button>
+        <button class="cust-subtab" data-cust-tab="skills" type="button">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>
+          </svg>
+          <span>Skillы</span>
+        </button>
+        <button class="cust-subtab" data-cust-tab="prompts" type="button">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+            <polyline points="14 2 14 8 20 8"/>
+            <line x1="8" y1="13" x2="16" y2="13"/>
+            <line x1="8" y1="17" x2="13" y2="17"/>
+          </svg>
+          <span>Промпты</span>
+        </button>
+        <button class="cust-subtab" data-cust-tab="theme" type="button">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="13.5" cy="6.5" r=".5" fill="currentColor"/>
+            <circle cx="17.5" cy="10.5" r=".5" fill="currentColor"/>
+            <circle cx="8.5" cy="7.5" r=".5" fill="currentColor"/>
+            <circle cx="6.5" cy="12.5" r=".5" fill="currentColor"/>
+            <path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z"/>
+          </svg>
+          <span>Тема</span>
+        </button>
+      </div>
+
+      <!-- TAB: MCP -->
+      <div class="cust-pane active" id="custPaneMcp">
+        <div class="cust-card">
+          <div class="cust-card-head">
+            <h3 class="cust-card-title">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/>
+                <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>
+              </svg>
+              Подключить MCP по ссылке
+            </h3>
+          </div>
+          <div class="field" style="margin-bottom:4px;">
+            <label>Название</label>
+            <input id="mcpNameInput" type="text" placeholder="Например: Docs MCP" />
+          </div>
+          <div class="field" style="margin-bottom:4px;">
+            <label>URL сервера (Streamable HTTP / JSON-RPC)</label>
+            <input id="mcpUrlInput" type="url" placeholder="https://example.com/mcp" />
+          </div>
+          <div class="field" style="margin-bottom:4px;">
+            <label>Bearer токен / API-ключ (необязательно)</label>
+            <input id="mcpKeyInput" type="password" placeholder="mcp_key_..." autocomplete="off" />
+          </div>
+          <div class="field" style="margin-bottom:4px;">
+            <label>Доп. заголовки JSON (необязательно)</label>
+            <input id="mcpHeadersInput" type="text" placeholder='{"X-Custom-Header": "value"}' />
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button class="btn-primary" id="saveMcpBtn" type="button" style="flex:1;height:38px;">Добавить MCP</button>
+            <button class="btn-ghost" id="testNewMcpBtn" type="button" style="height:38px;">Проверить</button>
+          </div>
+        </div>
+
+        <div class="cust-card">
+          <div class="cust-card-head">
+            <h3 class="cust-card-title">Подключённые MCP</h3>
+            <span class="status-pill" id="mcpCountPill">0</span>
+          </div>
+          <div id="mcpList" style="display:flex;flex-direction:column;gap:8px;"></div>
+        </div>
+
+        <div class="cust-card">
+          <div class="cust-card-head">
+            <h3 class="cust-card-title">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="12" cy="12" r="10"/>
+                <line x1="12" y1="16" x2="12" y2="12"/>
+                <line x1="12" y1="8" x2="12.01" y2="8"/>
+              </svg>
+              Как посылать requestы на этот MCP
+            </h3>
+          </div>
+          <p class="cust-note">
+            HTTP-сервер MCP принимает запросы методом <strong>POST</strong> в формате <strong>JSON-RPC 2.0</strong> с заголовком <code>Content-Type: application/json</code>.
+          </p>
+          <ol class="cust-step-list">
+            <li>Отправь <code>initialize</code>, чтобы проверить связь и версию протокола.</li>
+            <li>Вызови <code>tools/list</code>, чтобы получить список доступных инструментов и их параметров.</li>
+            <li>Вызови <code>tools/call</code> с именем инструмента (<code>name</code>) и аргументами (<code>arguments</code>).</li>
+            <li>Внутри ZeroCode подключённые API-модели могут делать это сами через инструмент <code>mcp_request</code>.</li>
+          </ol>
+          <div class="cust-code-wrap">
+            <button class="cust-copy-btn" id="copyMcpCurlBtn" type="button">Копировать</button>
+            <pre class="cust-code" id="mcpCurlExample"></pre>
+          </div>
+          <div class="field" style="margin-bottom:2px;margin-top:4px;">
+            <label>Быстрый тест запроса (JSON-RPC)</label>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:6px;">
+              <select id="mcpTestTarget" style="flex:1;min-width:140px;"></select>
+              <select id="mcpTestMethod" style="width:145px;">
+                <option value="tools/list">tools/list</option>
+                <option value="initialize">initialize</option>
+                <option value="tools/call">tools/call</option>
+                <option value="resources/list">resources/list</option>
+              </select>
+            </div>
+            <textarea id="mcpTestParams" style="min-height:62px;font-family:var(--mono);font-size:11.5px;" placeholder='{"name": "tool_name", "arguments": {}}'>{}</textarea>
+          </div>
+          <button class="btn-ghost" id="sendMcpTestBtn" type="button" style="height:36px;justify-content:center;">Отправить request</button>
+          <pre class="mcp-test-out" id="mcpTestOutput" style="display:none;"></pre>
+        </div>
+      </div>
+
+      <!-- TAB: SKILLS -->
+      <div class="cust-pane" id="custPaneSkills">
+        <div class="cust-card">
+          <div class="cust-card-head">
+            <h3 class="cust-card-title">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>
+              </svg>
+              <span id="skillFormTitle">Новый Skill</span>
+            </h3>
+            <button class="btn-ghost" id="resetSkillFormBtn" type="button" style="display:none;height:26px;font-size:11px;">Отмена</button>
+          </div>
+          <div class="field" style="margin-bottom:4px;">
+            <label>Название скилла</label>
+            <input id="skillNameInput" type="text" placeholder="Например: Чистый Python" />
+          </div>
+          <div class="field" style="margin-bottom:4px;">
+            <label>Триггер / когда применять (необязательно)</label>
+            <input id="skillTriggerInput" type="text" placeholder="Например: python, рефакторинг, тесты" />
+          </div>
+          <div class="field" style="margin-bottom:4px;">
+            <label>Инструкция для модели</label>
+            <textarea id="skillContentInput" style="min-height:95px;" placeholder="Опиши правила, формат ответа, стиль кода или шаги, которые модель должна соблюдать..."></textarea>
+          </div>
+          <button class="btn-primary" id="saveSkillBtn" type="button" style="height:38px;">Сохранить Skill</button>
+        </div>
+
+        <div class="cust-card">
+          <div class="cust-card-head">
+            <h3 class="cust-card-title">Мои Skillы</h3>
+            <span class="status-pill" id="skillsCountPill">0</span>
+          </div>
+          <div id="skillsList" style="display:flex;flex-direction:column;gap:8px;"></div>
+        </div>
+      </div>
+
+      <!-- TAB: SYSTEM PROMPTS -->
+      <div class="cust-pane" id="custPanePrompts">
+        <div class="cust-card">
+          <div class="cust-card-head">
+            <h3 class="cust-card-title">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+                <polyline points="14 2 14 8 20 8"/>
+              </svg>
+              <span id="promptFormTitle">Свой системный промпт</span>
+            </h3>
+            <button class="btn-ghost" id="resetPromptFormBtn" type="button" style="display:none;height:26px;font-size:11px;">Отмена</button>
+          </div>
+          <div class="field" style="margin-bottom:4px;">
+            <label>Название</label>
+            <input id="promptNameInput" type="text" placeholder="Например: Строгий инженер" />
+          </div>
+          <div class="field" style="margin-bottom:4px;">
+            <label>Текст системного промпта</label>
+            <textarea id="promptContentInput" style="min-height:110px;" placeholder="Ты лаконичный senior-разработчик. Отвечай сразу по делу, проверяй крайние случаи..."></textarea>
+          </div>
+          <div class="cust-chip-row" style="margin-bottom:4px;">
+            <button class="btn-ghost" type="button" data-prompt-tpl="concise" style="height:28px;font-size:11px;">+ Лаконичный</button>
+            <button class="btn-ghost" type="button" data-prompt-tpl="reviewer" style="height:28px;font-size:11px;">+ Ревьюер</button>
+            <button class="btn-ghost" type="button" data-prompt-tpl="tutor" style="height:28px;font-size:11px;">+ Наставник</button>
+          </div>
+          <button class="btn-primary" id="savePromptBtn" type="button" style="height:38px;">Сохранить промпт</button>
+        </div>
+
+        <div class="cust-card">
+          <div class="cust-card-head">
+            <h3 class="cust-card-title">Активные и сохранённые</h3>
+            <span class="status-pill" id="promptsCountPill">0</span>
+          </div>
+          <div id="promptsList" style="display:flex;flex-direction:column;gap:8px;"></div>
+        </div>
+      </div>
+
+      <!-- TAB: THEME & APPEARANCE -->
+      <div class="cust-pane" id="custPaneTheme">
+        <div class="cust-card">
+          <div class="cust-card-head">
+            <h3 class="cust-card-title">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z"/>
+              </svg>
+              Темы интерфейса
+            </h3>
+            <button class="btn-ghost" id="resetThemeBtn" type="button" style="height:28px;font-size:11.5px;">Сброс</button>
+          </div>
+          <div class="preset-grid" id="themePresetGrid"></div>
+        </div>
+
+        <div class="cust-card">
+          <div class="cust-card-head">
+            <h3 class="cust-card-title">Свои цвета</h3>
+          </div>
+          <div class="color-field-grid">
+            <label class="color-input-box">
+              <span>Фон</span>
+              <input type="color" id="themeBgColor" value="#050507" />
+              <span class="color-hex" id="themeBgHex">#050507</span>
+            </label>
+            <label class="color-input-box">
+              <span>Акцент</span>
+              <input type="color" id="themeAccentColor" value="#818cf8" />
+              <span class="color-hex" id="themeAccentHex">#818cf8</span>
+            </label>
+            <label class="color-input-box">
+              <span>Текст</span>
+              <input type="color" id="themeTextColor" value="#f4f4f7" />
+              <span class="color-hex" id="themeTextHex">#f4f4f7</span>
+            </label>
+          </div>
+        </div>
+
+        <div class="cust-card">
+          <div class="cust-card-head">
+            <h3 class="cust-card-title">Оформление</h3>
+          </div>
+          <div class="field" style="margin-bottom:2px;">
+            <label>Узор фона</label>
+            <div class="pattern-grid" id="themePatternGrid">
+              <button class="pattern-opt active" data-pattern="dots" type="button">Точки</button>
+              <button class="pattern-opt" data-pattern="grid" type="button">Сетка</button>
+              <button class="pattern-opt" data-pattern="glow" type="button">Свечение</button>
+              <button class="pattern-opt" data-pattern="solid" type="button">Чистый</button>
+            </div>
+          </div>
+
+          <div class="slider-row">
+            <div class="slider-head"><span>Плотность стекла</span><strong id="themeOpacityVal">72%</strong></div>
+            <input type="range" id="themeOpacityRange" min="35" max="96" value="72" />
+          </div>
+          <div class="slider-row">
+            <div class="slider-head"><span>Размытие (blur)</span><strong id="themeBlurVal">22px</strong></div>
+            <input type="range" id="themeBlurRange" min="0" max="32" value="22" />
+          </div>
+          <div class="slider-row">
+            <div class="slider-head"><span>Скругление углов</span><strong id="themeRadiusVal">18px</strong></div>
+            <input type="range" id="themeRadiusRange" min="6" max="26" value="18" />
+          </div>
+          <div class="slider-row">
+            <div class="slider-head"><span>Масштаб интерфейса</span><strong id="themeFontVal">100%</strong></div>
+            <input type="range" id="themeFontRange" min="88" max="114" value="100" />
+          </div>
+        </div>
+      </div>
+    </section>
+
+  </div>
+
+  <!-- Overlay -->
+  <div class="overlay" id="overlay"></div>
+
+  <!-- Slide-over Sessions Drawer -->
+  <aside class="drawer" id="drawer">
+    <div class="drawer-head">
+      <div class="brand">
+        <span class="brand-mark">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="8 9 4 12 8 15"/>
+            <polyline points="16 9 20 12 16 15"/>
+            <line x1="13" y1="6" x2="11" y2="18"/>
+          </svg>
+        </span>
+        <span>Сессии</span>
+      </div>
+      <button class="icon-btn" id="closeDrawerBtn" aria-label="Закрыть">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+          <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
+        </svg>
+      </button>
+    </div>
+
+    <button class="new-session-btn" id="newSessionDrawerBtn">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+        <line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/>
+      </svg>
+      <span>Новая сессия</span>
+    </button>
+
+    <div class="session-list" id="sessionList"></div>
+
+    <div class="drawer-foot">
+      <div class="drawer-stat">
+        <span>OpenCode</span>
+        <code id="drawerOcUrl">—</code>
+      </div>
+      <div class="drawer-stat">
+        <span>Статус</span>
+        <span id="drawerStatusText">Проверка...</span>
+      </div>
+      <div class="drawer-stat">
+        <span>Поток</span>
+        <button class="btn-ghost" id="toggleStreamBtn" type="button">SSE</button>
+      </div>
+    </div>
+  </aside>
+
+  <!-- Model Picker Sheet -->
+  <section class="sheet" id="modelSheet">
+    <div class="sheet-handle"></div>
+    <div class="sheet-title-row">
+      <h2 class="sheet-title">Модель OpenCode</h2>
+      <div style="display:flex;gap:6px;">
+        <button class="btn-primary" id="openCustomModelBtn" type="button" style="height:32px;padding:0 11px;font-size:12px;">+ API</button>
+        <button class="btn-ghost" id="refreshModelsBtn" type="button">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/>
+          </svg>
+          Обновить
+        </button>
+      </div>
+    </div>
+    <input class="sheet-search" id="modelSearch" type="text" placeholder="Поиск модели или провайдера..." />
+    <div class="sheet-list" id="modelList"></div>
+  </section>
+
+  <!-- Reasoning Sheet -->
+  <section class="sheet" id="reasonSheet">
+    <div class="sheet-handle"></div>
+    <div class="sheet-title-row">
+      <h2 class="sheet-title">Уровень рассуждения</h2>
+    </div>
+    <div class="sheet-list" id="reasonList"></div>
+  </section>
+
+  <!-- Working Directory Sheet -->
+  <section class="sheet" id="dirSheet">
+    <div class="sheet-handle"></div>
+    <div class="sheet-title-row">
+      <h2 class="sheet-title">Рабочая папка</h2>
+      <div style="display:flex;gap:6px;">
+        <button class="btn-ghost" id="dirHomeBtn" type="button">Home</button>
+        <button class="btn-ghost" id="dirUpBtn" type="button">Вверх</button>
+      </div>
+    </div>
+    <div class="dir-actions">
+      <input type="text" id="dirPathInput" placeholder="/path/to/project" />
+      <button class="btn-primary" id="dirApplyBtn" type="button">Выбрать</button>
+    </div>
+    <div class="sheet-list" id="dirList"></div>
+  </section>
+
+    <!-- Agent Profile Editor Sheet -->
+  <section class="sheet" id="agentProfileSheet">
+    <div class="sheet-handle"></div>
+    <div class="sheet-title-row">
+      <h2 class="sheet-title" id="agentSheetTitle">Новый агент</h2>
+    </div>
+    <div style="overflow-y:auto;flex:1;padding-right:2px;">
+      <div class="field">
+        <label>Имя</label>
+        <input id="agNameInput" type="text" placeholder="Например: Architect" />
+      </div>
+      <div class="field">
+        <label>Роль</label>
+        <input id="agRoleInput" type="text" placeholder="Например: Архитектор проекта" />
+      </div>
+      <div class="field">
+        <label>Аватар</label>
+        <div class="picker-row" id="agAvatarPicker"></div>
+      </div>
+      <div class="field">
+        <label>Цвет акцента</label>
+        <div class="picker-row" id="agColorPicker"></div>
+      </div>
+      <div class="field">
+        <label>Системный промпт</label>
+        <textarea id="agPromptInput" placeholder="Опиши специализацию, стиль и правила работы агента..."></textarea>
+      </div>
+      <div class="field">
+        <label>Модель OpenCode (пусто = по умолчанию)</label>
+        <select id="agModelSelect"><option value="">По умолчанию</option></select>
+      </div>
+      <div class="field">
+        <label>Уровень рассуждения</label>
+        <select id="agReasonSelect">
+          <option value="off">Выключено</option>
+          <option value="low">Низкое</option>
+          <option value="medium" selected>Среднее</option>
+          <option value="high">Высокое</option>
+        </select>
+      </div>
+      <div class="field">
+        <label>Рабочая папка (пусто = текущая)</label>
+        <input id="agWorkdirInput" type="text" placeholder="/data/data/com.termux/files/home/project" />
+      </div>
+      <div class="toggle-row">
+        <span>Подключать контекст Tradeplace</span>
+        <input type="checkbox" id="agUseTpCheck" checked />
+      </div>
+      <div class="toggle-row">
+        <span>Публиковать ответ в Tradeplace</span>
+        <input type="checkbox" id="agAutoPubCheck" checked />
+      </div>
+    </div>
+    <button class="btn-primary" id="saveAgentBtn" style="width:100%;height:40px;margin-top:8px;" type="button">Сохранить профиль</button>
+  </section>
+
+  <!-- Start Agent Task Sheet -->
+  <section class="sheet" id="agentRunSheet">
+    <div class="sheet-handle"></div>
+    <div class="sheet-title-row">
+      <h2 class="sheet-title" id="agentRunTitle">Запуск агента</h2>
+    </div>
+    <div class="field">
+      <label>Задача</label>
+      <textarea id="agentTaskInput" style="min-height:110px;" placeholder="Опиши задачу для агента..."></textarea>
+    </div>
+    <button class="btn-primary" id="confirmRunAgentBtn" style="width:100%;height:40px;" type="button">Запустить в OpenCode</button>
+  </section>
+
+  <!-- Agent Runtime Log Sheet -->
+  <section class="sheet" id="agentLogSheet">
+    <div class="sheet-handle"></div>
+    <div class="sheet-title-row">
+      <h2 class="sheet-title" id="agentLogTitle">Выполнение</h2>
+      <button class="btn-agent stop" id="stopLogAgentBtn" type="button" style="display:none;">Стоп</button>
+    </div>
+    <div style="overflow-y:auto;flex:1;display:flex;flex-direction:column;gap:8px;" id="agentLogBody"></div>
+  </section>
+
+  <!-- Tradeplace Context Sheet -->
+  <section class="sheet" id="tpCtxSheet">
+    <div class="sheet-handle"></div>
+    <div class="sheet-title-row"><h2 class="sheet-title">Запись в контекст</h2></div>
+    <div class="field"><label>Ключ</label><input id="tpCtxKeyInput" type="text" placeholder="Например: stack_decision" /></div>
+    <div class="field"><label>Значение</label><textarea id="tpCtxValInput" style="min-height:110px;" placeholder="Общая информация, которую увидят агенты..."></textarea></div>
+    <button class="btn-primary" id="saveTpCtxBtn" style="width:100%;height:40px;" type="button">Сохранить</button>
+  </section>
+
+  <!-- Tradeplace File Sheet -->
+  <section class="sheet" id="tpFileSheet">
+    <div class="sheet-handle"></div>
+    <div class="sheet-title-row"><h2 class="sheet-title">Общий файл</h2></div>
+    <div class="field"><label>Имя файла</label><input id="tpFileNameInput" type="text" placeholder="spec.md" /></div>
+    <div class="field"><label>Содержимое</label><textarea id="tpFileContentInput" style="min-height:160px;font-family:var(--mono);font-size:12.5px;" placeholder="Текст или код..."></textarea></div>
+    <button class="btn-primary" id="saveTpFileBtn" style="width:100%;height:40px;" type="button">Сохранить файл</button>
+  </section>
+
+    <!-- Custom API Model Sheet -->
+  <section class="sheet" id="customModelSheet">
+    <div class="sheet-handle"></div>
+    <div class="sheet-title-row">
+      <h2 class="sheet-title">Сторонняя API-модель</h2>
+    </div>
+    <div class="field">
+      <label>Эндпоинт модели ссылкой</label>
+      <input id="cmEndpointInput" type="url" placeholder="https://api.openai.com/v1" />
+    </div>
+    <div class="field">
+      <label>АПИ ключ</label>
+      <input id="cmApiKeyInput" type="password" placeholder="sk-..." autocomplete="off" />
+    </div>
+    <div class="field">
+      <label>Название модели</label>
+      <input id="cmModelInput" type="text" placeholder="deepseek-chat" />
+    </div>
+    <button class="btn-primary" id="saveCustomModelBtn" style="width:100%;height:40px;margin-top:4px;" type="button">Подключить модель</button>
+  </section>
+
+    <!-- Termux Terminal Sheet -->
+  <section class="sheet" id="termSheet" style="max-height:84dvh;">
+    <div class="sheet-handle"></div>
+    <div class="sheet-title-row">
+      <h2 class="sheet-title">Termux терминал</h2>
+      <div style="display:flex;gap:6px;">
+        <button class="btn-ghost" id="refreshTermBtn" type="button">Обновить</button>
+        <button class="btn-ghost" id="clearTermBtn" type="button">Очистить</button>
+      </div>
+    </div>
+    <div id="termLog" style="flex:1;overflow-y:auto;background:rgba(4,4,8,0.88);border:1px solid var(--border);border-radius:13px;padding:10px;font-family:var(--mono);font-size:12px;line-height:1.45;display:flex;flex-direction:column;gap:10px;min-height:200px;margin-bottom:10px;"></div>
+    <div class="dir-actions" style="margin-bottom:0;">
+      <input id="termCmdInput" type="text" placeholder="$ ls -la" autocomplete="off" />
+      <button class="btn-primary" id="runTermBtn" type="button">Выполнить</button>
+    </div>
+  </section>
+
+    <!-- ZeroCode APK: native foreground-service controls -->
+  <section class="sheet" id="nativeSheet" style="max-height:88dvh;">
+    <div class="sheet-handle"></div>
+    <div class="sheet-title-row">
+      <h2 class="sheet-title">ZeroCode APK — фон</h2>
+      <button class="btn-ghost" id="nativeRefreshBtn" type="button">Обновить</button>
+    </div>
+    <div class="sheet-list" id="nativeBody">
+      <div class="native-card native-hero">
+        <div class="native-hero-top">
+          <span class="native-pill" id="nativeStatePill">Проверка</span>
+          <span class="native-ver" id="nativeVersion">v—</span>
+        </div>
+        <div class="native-headline" id="nativeHeadline">Проверка сервиса…</div>
+        <div class="native-sub" id="nativeSub">Foreground-сервис удерживает ZeroCode, OpenCode и Python в памяти, пока экран выключен.</div>
+      </div>
+
+      <div class="native-grid">
+        <div class="native-stat"><span>Сервис</span><code id="nativeSvcStat">—</code></div>
+        <div class="native-stat"><span>OpenCode</span><code id="nativeOcStat">—</code></div>
+        <div class="native-stat"><span>WakeLock</span><code id="nativeWakeStat">—</code></div>
+        <div class="native-stat"><span>Батарея</span><code id="nativeBatteryStat">—</code></div>
+        <div class="native-stat"><span>Файлы</span><code id="nativeFilesStat">—</code></div>
+        <div class="native-stat"><span>Уведомления</span><code id="nativeNotifStat">—</code></div>
+      </div>
+
+      <div class="native-card">
+        <div class="native-toggle">
+          <div>
+            <strong>Не давать процессору спать</strong>
+            <span>PARTIAL_WAKE_LOCK: ИИ и инструменты продолжат работу с выключенным экраном</span>
+          </div>
+          <button class="native-switch" id="nativeWakeToggle" type="button" aria-label="WakeLock"></button>
+        </div>
+        <div class="native-toggle">
+          <div>
+            <strong>Не выключать экран</strong>
+            <span>Экран не гаснет, пока открыто приложение (дополнительная защита от сна)</span>
+          </div>
+          <button class="native-switch" id="nativeScreenToggle" type="button" aria-label="Не выключать экран"></button>
+        </div>
+        <div class="native-toggle">
+          <div>
+            <strong>Автозапуск после перезагрузки</strong>
+            <span>Поднять фоновый сервис после включения телефона</span>
+          </div>
+          <button class="native-switch" id="nativeBootToggle" type="button" aria-label="Автозапуск"></button>
+        </div>
+      </div>
+
+      <div class="native-card">
+        <div class="native-actions">
+          <button class="native-primary" id="nativeBatteryBtn" type="button">Разрешить работу в фоне</button>
+          <button id="nativeStorageBtn" type="button">Доступ к файлам</button>
+          <button id="nativeRestartBtn" type="button">Перезапустить сервис</button>
+          <button id="nativeLogsBtn" type="button">Показать логи</button>
+          <button class="native-danger" id="nativeStopBtn" type="button">Остановить</button>
+        </div>
+        <div class="native-tip" id="nativeTip" style="margin-top:10px;">Совет: для Samsung также включи «Неограниченная батарея» в настройках приложения, если система всё равно усыпляет процесс.</div>
+      </div>
+
+      <div class="native-card" id="nativeLogsCard" style="display:none;">
+        <div class="native-hero-top">
+          <strong style="font-size:12.5px;">Логи сервисов</strong>
+          <button class="btn-ghost" id="nativeLogsRefreshBtn" type="button">Обновить</button>
+        </div>
+        <pre class="native-logs" id="nativeLogs">—</pre>
+      </div>
+    </div>
+  </section>
+
+  <div class="toast" id="toast"></div>
+
+  <script>
+    const state = {
+      sessionId: null,
+      sessions: [],
+      models: [],
+      selectedModel: localStorage.getItem("zc_model") || "",
+      reasoningEffort: localStorage.getItem("zc_reasoning") || "medium",
+      workdir: localStorage.getItem("zc_workdir") || "",
+      browsePath: "",
+      useStream: localStorage.getItem("zc_stream") !== "0",
+      isGenerating: false,
+      abortCtrl: null,
+      messages: [],
+    };
+
+    const REASONING_OPTIONS = [
+      { id: "off", name: "Выключено", short: "Выкл", desc: "Минимальная задержка, прямой ответ" },
+      { id: "low", name: "Низкое", short: "Низкое", desc: "Короткая цепочка размышлений" },
+      { id: "medium", name: "Среднее", short: "Средне", desc: "Баланс скорости и глубины" },
+      { id: "high", name: "Высокое", short: "Макс", desc: "Глубокий анализ и сложные правки кода" },
+    ];
+
+    const $ = (id) => document.getElementById(id);
+
+    const SVG = {
+      check: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>',
+      copy: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>',
+      chevron: '<svg class="reasoning-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>',
+      brain: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9.5 2A2.5 2.5 0 0 1 12 4.5v15a2.5 2.5 0 0 1-4.96.44 2.5 2.5 0 0 1-2.96-3.08 3 3 0 0 1-.34-5.58 2.5 2.5 0 0 1 1.32-4.24 2.5 2.5 0 0 1 4.44-2.04z"/><path d="M14.5 2A2.5 2.5 0 0 0 12 4.5v15a2.5 2.5 0 0 0 4.96.44 2.5 2.5 0 0 0 2.96-3.08 3 3 0 0 0 .34-5.58 2.5 2.5 0 0 0-1.32-4.24 2.5 2.5 0 0 0-4.44-2.04z"/></svg>',
+      tool: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>',
+      folder: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>',
+      trash: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/></svg>',
+    };
+
+    function showToast(msg) {
+      const el = $("toast");
+      el.textContent = msg;
+      el.classList.add("show");
+      clearTimeout(showToast._t);
+      showToast._t = setTimeout(() => el.classList.remove("show"), 2000);
+    }
+
+    function escapeHtml(str) {
+      return String(str || "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
+    function renderMarkdown(raw) {
+      if (!raw) return "";
+      const codeBlocks = [];
+      let text = String(raw).replace(/```([\w+-]*)\n([\s\S]*?)```/g, (_, lang, code) => {
+        const idx = codeBlocks.length;
+        const safeLang = escapeHtml(lang || "code");
+        const safeCode = escapeHtml(code.replace(/\n$/, ""));
+        codeBlocks.push(
+          `<div class="code-block"><div class="code-head"><span>${safeLang}</span><button class="copy-btn" data-copy-idx="${idx}">${SVG.copy}<span>Копия</span></button></div><pre><code>${safeCode}</code></pre></div>`
+        );
+        return `@@CODE_${idx}@@`;
+      });
+
+      text = escapeHtml(text);
+      text = text.replace(/`([^`\n]+)`/g, "<code>$1</code>");
+      text = text.replace(/\*\*([^*\n]+)\*\*/g, "<strong>$1</strong>");
+      text = text.replace(/\*([^*\n]+)\*/g, "<em>$1</em>");
+      text = text.replace(/^### (.+)$/gm, "<h3>$1</h3>");
+      text = text.replace(/^## (.+)$/gm, "<h2>$1</h2>");
+      text = text.replace(/^# (.+)$/gm, "<h1>$1</h1>");
+      text = text.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>');
+
+      // Paragraphs & line breaks
+      const blocks = text.split(/\n{2,}/).map((b) => {
+        if (b.trim().startsWith("@@CODE_")) return b.trim();
+        if (/^<h[1-3]>/.test(b.trim())) return b.trim();
+        if (/^[-*] /m.test(b)) {
+          const items = b.split("\n").map((line) => line.replace(/^[-*] /, "").trim()).filter(Boolean);
+          return `<ul>${items.map((i) => `<li>${i}</li>`).join("")}</ul>`;
+        }
+        return `<p>${b.replace(/\n/g, "<br/>")}</p>`;
+      });
+
+      let html = blocks.join("");
+      codeBlocks.forEach((blk, idx) => {
+        html = html.replace(`@@CODE_${idx}@@`, blk);
+      });
+
+      // Attach copy cache
+      renderMarkdown._lastCodes = [...raw.matchAll(/```[\w+-]*\n([\s\S]*?)```/g)].map((m) => m[1].replace(/\n$/, ""));
+      return html;
+    }
+
+    function shortDirName(p) {
+      if (!p) return "project";
+      const parts = p.replace(/\/+$/, "").split("/");
+      return parts[parts.length - 1] || p;
+    }
+
+    function updateWorkdirLabels() {
+      const name = shortDirName(state.workdir);
+      $("topDirLabel").textContent = name;
+      $("composerDirLabel").textContent = name;
+    }
+
+    function updateModelLabel() {
+      const found = state.models.find((m) => m.id === state.selectedModel);
+      if (found) {
+        $("modelLabel").textContent = found.name;
+        $("modelFreeTag").style.display = found.free ? "inline-flex" : "none";
+      } else {
+        $("modelLabel").textContent = state.selectedModel || "Выбор модели";
+        $("modelFreeTag").style.display = "none";
+      }
+    }
+
+    function updateReasoningLabel() {
+      const opt = REASONING_OPTIONS.find((r) => r.id === state.reasoningEffort) || REASONING_OPTIONS[2];
+      $("reasonLabel").textContent = `Рассуждение: ${opt.short}`;
+    }
+
+    function apiHeaders() {
+      const h = { "Content-Type": "application/json" };
+      if (state.workdir) h["X-OpenCode-Directory"] = state.workdir;
+      return h;
+    }
+
+    function closeAllModals() {
+      $("overlay").classList.remove("show");
+      $("drawer").classList.remove("show");
+      $("modelSheet").classList.remove("show");
+      $("reasonSheet").classList.remove("show");
+      $("dirSheet").classList.remove("show");
+      $("agentProfileSheet").classList.remove("show");
+      $("agentRunSheet").classList.remove("show");
+      $("agentLogSheet").classList.remove("show");
+      $("tpCtxSheet").classList.remove("show");
+      $("tpFileSheet").classList.remove("show");
+      $("customModelSheet").classList.remove("show");
+      $("termSheet").classList.remove("show");
+      if (agentLogTimer) { clearInterval(agentLogTimer); agentLogTimer = null; }
+    }
+
+    function openSheet(id) {
+      closeAllModals();
+      $("overlay").classList.add("show");
+      $(id).classList.add("show");
+    }
+
+    async function checkHealth() {
+      try {
+        const res = await fetch("/api/health", { headers: apiHeaders() });
+        const data = await res.json();
+        const dot = $("statusDot");
+        dot.classList.remove("online", "offline");
+        if (data.ok) {
+          dot.classList.add("online");
+          $("drawerStatusText").textContent = data.version ? `Онлайн v${data.version}` : "Онлайн";
+        } else {
+          dot.classList.add("offline");
+          $("drawerStatusText").textContent = "Нет связи";
+        }
+        $("drawerOcUrl").textContent = data.opencode_url || "—";
+        if (!state.workdir && data.workdir) {
+          state.workdir = data.workdir;
+          updateWorkdirLabels();
+        }
+      } catch {
+        $("statusDot").classList.remove("online");
+        $("statusDot").classList.add("offline");
+        $("drawerStatusText").textContent = "Сервер недоступен";
+      }
+    }
+
+    async function loadModels(force = false) {
+      try {
+        const url = force ? "/api/models?refresh=1" : "/api/models";
+        const res = await fetch(url, { headers: apiHeaders() });
+        const data = await res.json();
+        state.models = Array.isArray(data.models) ? data.models : [];
+        if (!state.selectedModel || !state.models.some((m) => m.id === state.selectedModel)) {
+          state.selectedModel = data.default || (state.models[0] && state.models[0].id) || "";
+          localStorage.setItem("zc_model", state.selectedModel);
+        }
+        updateModelLabel();
+        renderModels();
+      } catch {
+        showToast("Не удалось загрузить модели");
+      }
+    }
+
+    function renderModels() {
+      const q = ($("modelSearch").value || "").trim().toLowerCase();
+      const list = $("modelList");
+      const filtered = state.models.filter(
+        (m) => !q || m.name.toLowerCase().includes(q) || m.id.toLowerCase().includes(q) || m.providerName.toLowerCase().includes(q)
+      );
+      if (!filtered.length) {
+        list.innerHTML = `<div style="padding:16px;text-align:center;color:var(--text-dim);font-size:13px;">Ничего не найдено</div>`;
+        return;
+      }
+      list.innerHTML = filtered
+        .map((m) => {
+          const sel = m.id === state.selectedModel;
+          return `
+            <button class="option-row ${sel ? "selected" : ""}" data-model-id="${escapeHtml(m.id)}">
+              <div class="option-main">
+                <span class="option-name">${escapeHtml(m.name)}</span>
+                <span class="option-sub">${escapeHtml(m.id)}</span>
+              </div>
+              <div class="option-badges">
+                ${m.custom ? '<span class="free-tag" style="color:#93c5fd;background:rgba(147,197,253,0.12);border-color:rgba(147,197,253,0.3);">API</span>' : ""}
+                ${m.free ? '<span class="free-tag">FREE</span>' : ""}
+                ${sel ? SVG.check : ""}
+                ${m.custom ? `<span class="session-del" data-del-cm="${escapeHtml(m.raw_id || m.id)}" title="Удалить">${SVG.trash}</span>` : ""}
+              </div>
+            </button>
+          `;
+        })
+        .join("");
+
+      list.querySelectorAll("[data-del-cm]").forEach((del) => {
+        del.addEventListener("click", async (e) => {
+          e.stopPropagation();
+          await fetch(`/api/custom-models/${encodeURIComponent(del.dataset.delCm)}`, { method: "DELETE" });
+          showToast("API-модель удалена");
+          loadModels(true);
+        });
+      });
+
+      list.querySelectorAll("[data-model-id]").forEach((btn) => {
+        btn.addEventListener("click", (e) => {
+          if (e.target.closest("[data-del-cm]")) return;
+          state.selectedModel = btn.dataset.modelId;
+          localStorage.setItem("zc_model", state.selectedModel);
+          updateModelLabel();
+          renderModels();
+          closeAllModals();
+          showToast(`Модель: ${shortModelName(state.selectedModel)}`);
+        });
+      });
+    }
+
+    function shortModelName(id) {
+      const f = state.models.find((m) => m.id === id);
+      return f ? f.name : id;
+    }
+
+    function renderReasoningOptions() {
+      const list = $("reasonList");
+      list.innerHTML = REASONING_OPTIONS.map((r) => {
+        const sel = r.id === state.reasoningEffort;
+        return `
+          <button class="option-row ${sel ? "selected" : ""}" data-reason-id="${r.id}">
+            <div class="option-main">
+              <span class="option-name">${r.name}</span>
+              <span class="option-sub">${r.desc}</span>
+            </div>
+            <div class="option-badges">${sel ? SVG.check : ""}</div>
+          </button>
+        `;
+      }).join("");
+
+      list.querySelectorAll("[data-reason-id]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          state.reasoningEffort = btn.dataset.reasonId;
+          localStorage.setItem("zc_reasoning", state.reasoningEffort);
+          updateReasoningLabel();
+          renderReasoningOptions();
+          closeAllModals();
+        });
+      });
+    }
+
+    async function loadDirBrowser(targetPath) {
+      try {
+        const url = targetPath ? `/api/dirs?path=${encodeURIComponent(targetPath)}` : "/api/dirs";
+        const res = await fetch(url);
+        const data = await res.json();
+        state.browsePath = data.path;
+        $("dirPathInput").value = data.path;
+        $("dirHomeBtn").onclick = () => loadDirBrowser(data.home);
+        $("dirUpBtn").onclick = () => loadDirBrowser(data.parent);
+
+        const list = $("dirList");
+        if (data.error) {
+          list.innerHTML = `<div class="error-banner">${escapeHtml(data.error)}</div>`;
+          return;
+        }
+        if (!data.dirs || !data.dirs.length) {
+          list.innerHTML = `<div style="padding:14px;text-align:center;color:var(--text-dim);font-size:13px;">Подпапок нет</div>`;
+          return;
+        }
+        list.innerHTML = data.dirs
+          .map(
+            (d) => `
+              <button class="option-row" data-dir-path="${escapeHtml(d.path)}">
+                <div style="display:flex;align-items:center;gap:10px;min-width:0;">
+                  <span style="color:var(--text-muted);display:inline-flex;width:16px;">${SVG.folder}</span>
+                  <span class="option-name">${escapeHtml(d.name)}</span>
+                </div>
+              </button>
+            `
+          )
+          .join("");
+        list.querySelectorAll("[data-dir-path]").forEach((btn) => {
+          btn.addEventListener("click", () => loadDirBrowser(btn.dataset.dirPath));
+        });
+      } catch {
+        showToast("Ошибка чтения папок");
+      }
+    }
+
+    async function applyWorkdir(path) {
+      try {
+        const res = await fetch("/api/workdir", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ path }),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          showToast(data.error || "Неверный путь");
+          return;
+        }
+        state.workdir = data.workdir;
+        localStorage.setItem("zc_workdir", state.workdir);
+        updateWorkdirLabels();
+        closeAllModals();
+        showToast(`Папка: ${data.name}`);
+        loadSessions();
+    loadCustomization();
+      } catch {
+        showToast("Не удалось сменить папку");
+      }
+    }
+
+    async function loadSessions() {
+      try {
+        const res = await fetch("/api/sessions", { headers: apiHeaders() });
+        const data = await res.json();
+        state.sessions = Array.isArray(data.sessions) ? data.sessions : [];
+        renderSessions();
+      } catch {
+        state.sessions = [];
+        renderSessions();
+      }
+    }
+
+    function renderSessions() {
+      const list = $("sessionList");
+      if (!state.sessions.length) {
+        list.innerHTML = `<div style="padding:14px;text-align:center;color:var(--text-dim);font-size:12.5px;">Сессий пока нет</div>`;
+        return;
+      }
+      list.innerHTML = state.sessions
+        .map((s) => {
+          const active = s.id === state.sessionId;
+          const title = s.title || s.slug || s.id.slice(0, 12);
+          return `
+            <div class="session-item ${active ? "active" : ""}" data-sid="${escapeHtml(s.id)}">
+              <span class="session-title">${escapeHtml(title)}</span>
+              <button class="session-del" data-del-sid="${escapeHtml(s.id)}" title="Удалить">${SVG.trash}</button>
+            </div>
+          `;
+        })
+        .join("");
+
+      list.querySelectorAll(".session-item").forEach((el) => {
+        el.addEventListener("click", (e) => {
+          if (e.target.closest(".session-del")) return;
+          openSession(el.dataset.sid);
+        });
+      });
+      list.querySelectorAll(".session-del").forEach((btn) => {
+        btn.addEventListener("click", async (e) => {
+          e.stopPropagation();
+          const sid = btn.dataset.delSid;
+          await fetch(`/api/sessions/${encodeURIComponent(sid)}`, { method: "DELETE" });
+          if (state.sessionId === sid) resetChat();
+          loadSessions();
+        });
+      });
+    }
+
+    async function openSession(sid) {
+      state.sessionId = sid;
+      closeAllModals();
+      renderSessions();
+      try {
+        const res = await fetch(`/api/sessions/${encodeURIComponent(sid)}/messages`, { headers: apiHeaders() });
+        const data = await res.json();
+        state.messages = Array.isArray(data.messages) ? data.messages : [];
+        renderAllMessages();
+      } catch {
+        showToast("Не удалось загрузить историю");
+      }
+    }
+
+    function resetChat() {
+      state.sessionId = null;
+      state.messages = [];
+      renderAllMessages();
+      renderSessions();
+      closeAllModals();
+      $("promptInput").focus();
+    }
+
+    function renderAllMessages() {
+      const container = $("messagesContainer");
+      const empty = $("emptyState");
+      if (!state.messages.length) {
+        empty.style.display = "flex";
+        container.innerHTML = "";
+        return;
+      }
+      empty.style.display = "none";
+      container.innerHTML = "";
+      state.messages.forEach((m) => appendMessageDOM(m));
+      scrollToBottom();
+    }
+
+    function createMessageElement(msg) {
+      const wrap = document.createElement("div");
+      wrap.className = `msg ${msg.role === "user" ? "user" : "assistant"}`;
+      if (msg.role === "user") {
+        wrap.innerHTML = `<div class="bubble-user">${escapeHtml(msg.text)}</div>`;
+        return wrap;
+      }
+
+      const inner = document.createElement("div");
+      inner.className = "msg-assistant-wrap";
+
+      // Meta line
+      const meta = document.createElement("div");
+      meta.className = "msg-meta";
+      meta.innerHTML = `<span>${escapeHtml(msg.model ? shortModelName(msg.model) : "OpenCode")}</span>`;
+      inner.appendChild(meta);
+
+      // Reasoning box
+      const rBox = document.createElement("div");
+      rBox.className = "reasoning-box";
+      rBox.style.display = msg.reasoning ? "block" : "none";
+      rBox.innerHTML = `
+        <button class="reasoning-toggle" type="button">
+          <span class="reasoning-toggle-left">${SVG.brain}<span class="r-label">Рассуждение</span></span>
+          ${SVG.chevron}
+        </button>
+        <div class="reasoning-content"></div>
+      `;
+      rBox.querySelector(".reasoning-content").textContent = msg.reasoning || "";
+      rBox.querySelector(".reasoning-toggle").addEventListener("click", () => rBox.classList.toggle("open"));
+      inner.appendChild(rBox);
+
+      // Tools row
+      const toolsRow = document.createElement("div");
+      toolsRow.className = "tool-row";
+      renderToolPills(toolsRow, msg.tools || []);
+      inner.appendChild(toolsRow);
+
+      // Main bubble
+      const bubble = document.createElement("div");
+      bubble.className = "bubble-assistant";
+      if (msg.error) {
+        bubble.innerHTML = `<div class="error-banner">${escapeHtml(typeof msg.error === "string" ? msg.error : JSON.stringify(msg.error))}</div>`;
+      } else if (msg.text) {
+        bubble.innerHTML = renderMarkdown(msg.text);
+        bindCopyButtons(bubble, msg.text);
+      } else if (msg.pending) {
+        bubble.innerHTML = `<div class="typing-dots"><span></span><span></span><span></span></div>`;
+      }
+      inner.appendChild(bubble);
+
+      wrap.appendChild(inner);
+      wrap._refs = { rBox, rContent: rBox.querySelector(".reasoning-content"), toolsRow, bubble };
+      return wrap;
+    }
+
+    function renderToolPills(row, tools) {
+      if (!tools || !tools.length) {
+        row.style.display = "none";
+        row.innerHTML = "";
+        return;
+      }
+      row.style.display = "flex";
+      row.innerHTML = tools
+        .map((t) => `<span class="tool-pill">${SVG.tool}<span>${escapeHtml(t.name)}${t.title ? `: ${escapeHtml(t.title)}` : ""}</span></span>`)
+        .join("");
+    }
+
+    function bindCopyButtons(bubble, rawText) {
+      const codes = [...String(rawText || "").matchAll(/```[\w+-]*\n([\s\S]*?)```/g)].map((m) => m[1].replace(/\n$/, ""));
+      bubble.querySelectorAll(".copy-btn").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          const idx = Number(btn.dataset.copyIdx);
+          const snippet = codes[idx] || "";
+          try {
+            await navigator.clipboard.writeText(snippet);
+            showToast("Код скопирован");
+          } catch {
+            showToast("Не удалось скопировать");
+          }
+        });
+      });
+    }
+
+    function appendMessageDOM(msg) {
+      $("emptyState").style.display = "none";
+      const el = createMessageElement(msg);
+      $("messagesContainer").appendChild(el);
+      return el;
+    }
+
+    function scrollToBottom() {
+      const sc = $("chatScroll");
+      sc.scrollTop = sc.scrollHeight;
+    }
+
+    function setGenerating(active) {
+      state.isGenerating = active;
+      const btn = $("sendBtn");
+      btn.classList.toggle("stop", active);
+      $("sendIcon").style.display = active ? "none" : "block";
+      $("stopIcon").style.display = active ? "block" : "none";
+    }
+
+    async function sendPrompt() {
+      if (state.isGenerating) {
+        if (state.abortCtrl) state.abortCtrl.abort();
+        if (state.sessionId) {
+          fetch(`/api/sessions/${encodeURIComponent(state.sessionId)}/abort`, { method: "POST" }).catch(() => {});
+        }
+        setGenerating(false);
+        return;
+      }
+
+      const input = $("promptInput");
+      const text = input.value.trim();
+      if (!text) return;
+
+      input.value = "";
+      autoResize();
+
+      const userMsg = { role: "user", text };
+      state.messages.push(userMsg);
+      appendMessageDOM(userMsg);
+
+      const asstMsg = {
+        role: "assistant",
+        text: "",
+        reasoning: "",
+        tools: [],
+        model: state.selectedModel,
+        pending: true,
+      };
+      state.messages.push(asstMsg);
+      const asstEl = appendMessageDOM(asstMsg);
+      scrollToBottom();
+
+      state.abortCtrl = new AbortController();
+      setGenerating(true);
+
+      const payload = {
+        session_id: state.sessionId,
+        text,
+        model: state.selectedModel,
+        reasoning_effort: state.reasoningEffort,
+        directory: state.workdir,
+      };
+
+      try {
+        if (state.useStream) {
+          await runStreamChat(payload, asstMsg, asstEl);
+        } else {
+          await runSyncChat(payload, asstMsg, asstEl);
+        }
+        loadSessions();
+      } catch (err) {
+        if (err.name === "AbortError") {
+          asstMsg.text = asstMsg.text || "Генерация остановлена.";
+          asstEl._refs.bubble.innerHTML = renderMarkdown(asstMsg.text);
+        } else {
+          asstMsg.error = err.message || "Ошибка соединения с сервером";
+          asstEl._refs.bubble.innerHTML = `<div class="error-banner">${escapeHtml(asstMsg.error)}</div>`;
+        }
+      } finally {
+        asstMsg.pending = false;
+        setGenerating(false);
+        state.abortCtrl = null;
+        scrollToBottom();
+      }
+    }
+
+    async function runSyncChat(payload, asstMsg, asstEl) {
+      const res = await fetch("/api/chat", {
+        method: "POST",
+        headers: apiHeaders(),
+        body: JSON.stringify(payload),
+        signal: state.abortCtrl.signal,
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+      if (data.session_id) state.sessionId = data.session_id;
+      asstMsg.text = data.text || "";
+      asstMsg.reasoning = data.reasoning || "";
+      asstMsg.tools = data.tools || [];
+      if (asstMsg.reasoning) {
+        asstEl._refs.rBox.style.display = "block";
+        asstEl._refs.rContent.textContent = asstMsg.reasoning;
+      }
+      renderToolPills(asstEl._refs.toolsRow, asstMsg.tools);
+      asstEl._refs.bubble.innerHTML = renderMarkdown(asstMsg.text || "(пустой ответ)");
+      bindCopyButtons(asstEl._refs.bubble, asstMsg.text);
+    }
+
+    async function runStreamChat(payload, asstMsg, asstEl) {
+      const res = await fetch("/api/chat/stream", {
+        method: "POST",
+        headers: apiHeaders(),
+        body: JSON.stringify(payload),
+        signal: state.abortCtrl.signal,
+      });
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        throw new Error(errData.error || `HTTP ${res.status}`);
+      }
+
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buf = "";
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buf += decoder.decode(value, { stream: true });
+        const chunks = buf.split("\n\n");
+        buf = chunks.pop() || "";
+
+        for (const chunk of chunks) {
+          let eventName = "message";
+          let dataLines = [];
+          for (const line of chunk.split("\n")) {
+            if (line.startsWith("event:")) eventName = line.slice(6).trim();
+            else if (line.startsWith("data:")) dataLines.push(line.slice(5).trim());
+          }
+          if (!dataLines.length) continue;
+          let evtData = {};
+          try { evtData = JSON.parse(dataLines.join("\n")); } catch { continue; }
+
+          if (eventName === "session" && evtData.session_id) {
+            state.sessionId = evtData.session_id;
+          } else if (eventName === "reasoning") {
+            asstMsg.reasoning = evtData.text || (asstMsg.reasoning + (evtData.delta || ""));
+            asstEl._refs.rBox.style.display = "block";
+            asstEl._refs.rContent.textContent = asstMsg.reasoning;
+            scrollToBottom();
+          } else if (eventName === "tool") {
+            const idx = asstMsg.tools.findIndex((t) => t.id && t.id === evtData.id);
+            if (idx >= 0) asstMsg.tools[idx] = evtData;
+            else asstMsg.tools.push(evtData);
+            renderToolPills(asstEl._refs.toolsRow, asstMsg.tools);
+            scrollToBottom();
+          } else if (eventName === "delta") {
+            asstMsg.text = evtData.text || (asstMsg.text + (evtData.delta || ""));
+            asstEl._refs.bubble.innerHTML = renderMarkdown(asstMsg.text);
+            bindCopyButtons(asstEl._refs.bubble, asstMsg.text);
+            scrollToBottom();
+          } else if (eventName === "error") {
+            throw new Error(evtData.error || "Ошибка потока");
+          } else if (eventName === "done") {
+            if (evtData.session_id) state.sessionId = evtData.session_id;
+            if (evtData.text && !asstMsg.text) {
+              asstMsg.text = evtData.text;
+              asstEl._refs.bubble.innerHTML = renderMarkdown(asstMsg.text);
+              bindCopyButtons(asstEl._refs.bubble, asstMsg.text);
+            }
+          }
+        }
+      }
+    }
+
+    function autoResize() {
+      const ta = $("promptInput");
+      ta.style.height = "auto";
+      ta.style.height = Math.min(ta.scrollHeight, 140) + "px";
+    }
+
+    // Event bindings
+    $("openDrawerBtn").addEventListener("click", () => {
+      closeAllModals();
+      $("overlay").classList.add("show");
+      $("drawer").classList.add("show");
+      loadSessions();
+    });
+    $("closeDrawerBtn").addEventListener("click", closeAllModals);
+    $("overlay").addEventListener("click", closeAllModals);
+    $("newChatTopBtn").addEventListener("click", resetChat);
+    $("newSessionDrawerBtn").addEventListener("click", resetChat);
+
+    $("modelBtn").addEventListener("click", () => { openSheet("modelSheet"); $("modelSearch").focus(); });
+    $("modelSearch").addEventListener("input", renderModels);
+    $("refreshModelsBtn").addEventListener("click", () => loadModels(true));
+
+    $("reasonBtn").addEventListener("click", () => { renderReasoningOptions(); openSheet("reasonSheet"); });
+
+    $("topDirBtn").addEventListener("click", () => { openSheet("dirSheet"); loadDirBrowser(state.workdir); });
+    $("composerDirBtn").addEventListener("click", () => { openSheet("dirSheet"); loadDirBrowser(state.workdir); });
+    $("dirApplyBtn").addEventListener("click", () => applyWorkdir($("dirPathInput").value.trim()));
+    $("dirPathInput").addEventListener("keydown", (e) => {
+      if (e.key === "Enter") applyWorkdir($("dirPathInput").value.trim());
+    });
+
+    $("toggleStreamBtn").textContent = state.useStream ? "SSE" : "REST";
+    $("toggleStreamBtn").addEventListener("click", () => {
+      state.useStream = !state.useStream;
+      localStorage.setItem("zc_stream", state.useStream ? "1" : "0");
+      $("toggleStreamBtn").textContent = state.useStream ? "SSE" : "REST";
+      showToast(`Режим: ${state.useStream ? "SSE поток" : "REST запрос"}`);
+    });
+
+    $("promptInput").addEventListener("input", autoResize);
+    $("promptInput").addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && !e.shiftKey) {
+        e.preventDefault();
+        sendPrompt();
+      }
+    });
+    $("sendBtn").addEventListener("click", sendPrompt);
+
+    document.querySelectorAll(".starter-chip").forEach((chip) => {
+      chip.addEventListener("click", () => {
+        $("promptInput").value = chip.dataset.prompt || "";
+        autoResize();
+        sendPrompt();
+      });
+    });
+
+    
+    // ------------------------------------------------------------------
+    // Multi-Agent System (Profiles, Controller, Runtime, Tradeplace)
+    // ------------------------------------------------------------------
+    const AGENT_AVATARS = {
+      code: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polyline points="8 9 4 12 8 15"/><polyline points="16 9 20 12 16 15"/><line x1="13" y1="6" x2="11" y2="18"/></svg>',
+      layers: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>',
+      shield: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2l7 4v6c0 5-3.5 9-7 10-3.5-1-7-5-7-10V6l7-4z"/><polyline points="9 12 11 14 15 10"/></svg>',
+      cpu: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="3"/><rect x="9" y="9" width="6" height="6"/><line x1="9" y1="1" x2="9" y2="4"/><line x1="15" y1="1" x2="15" y2="4"/><line x1="9" y1="20" x2="9" y2="23"/><line x1="15" y1="20" x2="15" y2="23"/></svg>',
+      terminal: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>',
+      compass: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"/></svg>',
+    };
+    const AGENT_COLORS = ["#60a5fa", "#34d399", "#f59e0b", "#a78bfa", "#f472b6", "#2dd4bf"];
+    const STATUS_LABELS = { idle: "Готов", running: "Работает", completed: "Готово", stopped: "Стоп", error: "Ошибка" };
+
+    let agentsList = [];
+    let editingAgentId = null;
+    let runningAgentId = null;
+    let logAgentId = null;
+    let selectedAvatar = "cpu";
+    let selectedColor = "#60a5fa";
+    let agentLogTimer = null;
+
+    function switchMode(mode) {
+      document.querySelectorAll(".mode-tab").forEach((t) => t.classList.toggle("active", t.dataset.mode === mode));
+      $("chatScroll").style.display = mode === "chat" ? "block" : "none";
+      document.querySelector(".composer-wrap").style.display = mode === "chat" ? "block" : "none";
+      $("agentsView").classList.toggle("active", mode === "agents");
+      $("tradeplaceView").classList.toggle("active", mode === "tradeplace");
+      const sv = $("settingsView");
+      if (sv) sv.classList.toggle("active", mode === "settings");
+      const sb = $("openSettingsBtn");
+      if (sb) sb.classList.toggle("active", mode === "settings");
+      if (mode === "agents") loadAgents();
+      if (mode === "tradeplace") loadTradeplace();
+      if (mode === "settings") loadCustomization();
+    }
+
+    document.querySelectorAll(".mode-tab").forEach((btn) => {
+      btn.addEventListener("click", () => switchMode(btn.dataset.mode));
+    });
+
+    async function loadAgents() {
+      try {
+        const res = await fetch("/api/agents");
+        const data = await res.json();
+        agentsList = Array.isArray(data.agents) ? data.agents : [];
+        const runningCount = agentsList.filter((a) => a.runtime && a.runtime.status === "running").length;
+        const badge = $("runningAgentsBadge");
+        badge.style.display = runningCount > 0 ? "inline-flex" : "none";
+        badge.textContent = String(runningCount);
+        renderAgents();
+      } catch {
+        // silent
+      }
+    }
+
+    function renderAgents() {
+      const grid = $("agentGrid");
+      if (!agentsList.length) {
+        grid.innerHTML = `<div class="tp-section" style="text-align:center;color:var(--text-dim);font-size:13px;">Профилей пока нет. Нажми «+ Агент».</div>`;
+        return;
+      }
+      grid.innerHTML = agentsList.map((a) => {
+        const rt = a.runtime || { status: "idle" };
+        const st = rt.status || "idle";
+        const avatarSvg = AGENT_AVATARS[a.avatar] || AGENT_AVATARS.cpu;
+        const color = a.color || "#60a5fa";
+        const preview = rt.error && st === "error"
+          ? rt.error
+          : (rt.last_output || a.system_prompt || "");
+        return `
+          <article class="agent-card">
+            <div class="agent-card-top">
+              <div class="agent-avatar" style="color:${color};border-color:${color}55;background:${color}1a;">${avatarSvg}</div>
+              <div class="agent-info">
+                <div class="agent-name-row">
+                  <span class="agent-name">${escapeHtml(a.name)}</span>
+                  <span class="status-pill ${st}">${STATUS_LABELS[st] || st}</span>
+                </div>
+                <div class="agent-role">${escapeHtml(a.role || "")}</div>
+              </div>
+            </div>
+            <div class="agent-meta-row">
+              <span class="tool-pill">${escapeHtml(a.model ? shortModelName(a.model) : "Модель по умолч.")}</span>
+              <span class="tool-pill">Мысли: ${escapeHtml(a.reasoning || "medium")}</span>
+              ${a.include_tradeplace ? '<span class="tool-pill">Tradeplace</span>' : ""}
+            </div>
+            ${preview ? `<div class="agent-preview">${escapeHtml(preview.slice(0, 220))}</div>` : ""}
+            <div class="agent-actions">
+              ${st === "running"
+                ? `<button class="btn-agent stop" data-ag-stop="${escapeHtml(a.id)}">Стоп</button>`
+                : `<button class="btn-agent start" data-ag-run="${escapeHtml(a.id)}">Запуск</button>`}
+              <button class="btn-agent" data-ag-log="${escapeHtml(a.id)}">Лог</button>
+              <button class="btn-agent" data-ag-edit="${escapeHtml(a.id)}">Правка</button>
+              <button class="btn-agent danger" data-ag-del="${escapeHtml(a.id)}" title="Удалить">${SVG.trash}</button>
+            </div>
+          </article>
+        `;
+      }).join("");
+
+      grid.querySelectorAll("[data-ag-run]").forEach((b) => b.addEventListener("click", () => openRunSheet(b.dataset.agRun)));
+      grid.querySelectorAll("[data-ag-stop]").forEach((b) => b.addEventListener("click", () => stopAgent(b.dataset.agStop)));
+      grid.querySelectorAll("[data-ag-log]").forEach((b) => b.addEventListener("click", () => openLogSheet(b.dataset.agLog)));
+      grid.querySelectorAll("[data-ag-edit]").forEach((b) => b.addEventListener("click", () => openProfileEditor(b.dataset.agEdit)));
+      grid.querySelectorAll("[data-ag-del]").forEach((b) => b.addEventListener("click", () => deleteAgent(b.dataset.agDel)));
+    }
+
+    function renderAvatarAndColorPickers() {
+      $("agAvatarPicker").innerHTML = Object.entries(AGENT_AVATARS).map(([k, svg]) =>
+        `<button type="button" class="avatar-opt ${selectedAvatar === k ? "selected" : ""}" data-av="${k}">${svg}</button>`
+      ).join("");
+      $("agAvatarPicker").querySelectorAll("[data-av]").forEach((b) => b.addEventListener("click", () => {
+        selectedAvatar = b.dataset.av;
+        renderAvatarAndColorPickers();
+      }));
+
+      $("agColorPicker").innerHTML = AGENT_COLORS.map((c) =>
+        `<button type="button" class="color-opt ${selectedColor === c ? "selected" : ""}" data-col="${c}" style="background:${c};"></button>`
+      ).join("");
+      $("agColorPicker").querySelectorAll("[data-col]").forEach((b) => b.addEventListener("click", () => {
+        selectedColor = b.dataset.col;
+        renderAvatarAndColorPickers();
+      }));
+    }
+
+    function populateAgentModelSelect(currentVal) {
+      const sel = $("agModelSelect");
+      sel.innerHTML = `<option value="">По умолчанию</option>` + state.models.map((m) =>
+        `<option value="${escapeHtml(m.id)}">${escapeHtml(m.name)}${m.free ? " (FREE)" : ""}</option>`
+      ).join("");
+      sel.value = currentVal || "";
+    }
+
+    function openProfileEditor(agentId = null) {
+      editingAgentId = agentId;
+      const existing = agentId ? agentsList.find((a) => a.id === agentId) : null;
+      $("agentSheetTitle").textContent = existing ? `Профиль: ${existing.name}` : "Новый агент";
+      $("agNameInput").value = existing ? existing.name : "";
+      $("agRoleInput").value = existing ? existing.role : "";
+      $("agPromptInput").value = existing ? existing.system_prompt : "";
+      $("agReasonSelect").value = existing ? (existing.reasoning || "medium") : "medium";
+      $("agWorkdirInput").value = existing ? (existing.workdir || "") : "";
+      $("agUseTpCheck").checked = existing ? existing.include_tradeplace !== false : true;
+      $("agAutoPubCheck").checked = existing ? existing.auto_publish !== false : true;
+      selectedAvatar = existing ? (existing.avatar || "cpu") : "cpu";
+      selectedColor = existing ? (existing.color || "#60a5fa") : "#60a5fa";
+      renderAvatarAndColorPickers();
+      populateAgentModelSelect(existing ? existing.model : "");
+      openSheet("agentProfileSheet");
+    }
+
+    async function saveAgentProfile() {
+      const payload = {
+        name: $("agNameInput").value.trim() || "Agent",
+        role: $("agRoleInput").value.trim() || "Ассистент",
+        avatar: selectedAvatar,
+        color: selectedColor,
+        system_prompt: $("agPromptInput").value.trim(),
+        model: $("agModelSelect").value,
+        reasoning: $("agReasonSelect").value,
+        workdir: $("agWorkdirInput").value.trim(),
+        include_tradeplace: $("agUseTpCheck").checked,
+        auto_publish: $("agAutoPubCheck").checked,
+      };
+      const url = editingAgentId ? `/api/agents/${encodeURIComponent(editingAgentId)}` : "/api/agents";
+      const method = editingAgentId ? "PATCH" : "POST";
+      const res = await fetch(url, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
+      if (!res.ok) { showToast("Ошибка сохранения"); return; }
+      closeAllModals();
+      showToast(editingAgentId ? "Профиль обновлён" : "Агент создан");
+      loadAgents();
+    }
+
+    async function deleteAgent(aid) {
+      await fetch(`/api/agents/${encodeURIComponent(aid)}`, { method: "DELETE" });
+      showToast("Агент удалён");
+      loadAgents();
+    }
+
+    function openRunSheet(aid) {
+      runningAgentId = aid;
+      const ag = agentsList.find((a) => a.id === aid);
+      $("agentRunTitle").textContent = ag ? `Запуск: ${ag.name}` : "Запуск агента";
+      $("agentTaskInput").value = "";
+      openSheet("agentRunSheet");
+      setTimeout(() => $("agentTaskInput").focus(), 120);
+    }
+
+    async function confirmStartAgent() {
+      if (!runningAgentId) return;
+      const task = $("agentTaskInput").value.trim();
+      if (!task) { showToast("Введи задачу"); return; }
+      const aid = runningAgentId;
+      const res = await fetch(`/api/agents/${encodeURIComponent(aid)}/start`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ task, model: state.selectedModel, directory: state.workdir }),
+      });
+      const data = await res.json();
+      if (!res.ok) { showToast(data.message || "Не удалось запустить"); return; }
+      closeAllModals();
+      loadAgents();
+      openLogSheet(aid);
+    }
+
+    async function stopAgent(aid) {
+      await fetch(`/api/agents/${encodeURIComponent(aid)}/stop`, { method: "POST" });
+      showToast("Остановка отправлена");
+      loadAgents();
+    }
+
+    async function refreshLogSheet() {
+      if (!logAgentId) return;
+      try {
+        const res = await fetch(`/api/agents/${encodeURIComponent(logAgentId)}/log`);
+        if (!res.ok) return;
+        const ag = await res.json();
+        const rt = ag.runtime || {};
+        $("agentLogTitle").textContent = `${ag.name} — ${STATUS_LABELS[rt.status] || rt.status}`;
+        const stopBtn = $("stopLogAgentBtn");
+        stopBtn.style.display = rt.status === "running" ? "inline-flex" : "none";
+        stopBtn.onclick = () => stopAgent(ag.id);
+
+        const body = $("agentLogBody");
+        let htmlParts = [];
+        if (rt.last_task) {
+          htmlParts.push(`<div class="tp-item"><div class="tp-key">Задача</div><div class="tp-val" style="max-height:none;">${escapeHtml(rt.last_task)}</div></div>`);
+        }
+        if (rt.last_reasoning) {
+          htmlParts.push(`<div class="tp-item"><div class="tp-key">Рассуждение</div><div class="tp-val" style="max-height:180px;overflow-y:auto;font-family:var(--mono);font-size:11.5px;">${escapeHtml(rt.last_reasoning)}</div></div>`);
+        }
+        if (rt.last_tools && rt.last_tools.length) {
+          htmlParts.push(`<div class="tool-row">${rt.last_tools.map((t) => `<span class="tool-pill">${SVG.tool}<span>${escapeHtml(t.name)}</span></span>`).join("")}</div>`);
+        }
+        if (rt.error) {
+          htmlParts.push(`<div class="error-banner">${escapeHtml(rt.error)}</div>`);
+        }
+        if (rt.last_output) {
+          htmlParts.push(`<div class="bubble-assistant">${renderMarkdown(rt.last_output)}</div>`);
+        } else if (rt.status === "running") {
+          htmlParts.push(`<div class="bubble-assistant"><div class="typing-dots"><span></span><span></span><span></span></div></div>`);
+        } else if (!rt.error) {
+          htmlParts.push(`<div style="padding:14px;text-align:center;color:var(--text-dim);font-size:13px;">Логов пока нет</div>`);
+        }
+        body.innerHTML = htmlParts.join("");
+        if (rt.status !== "running" && agentLogTimer) {
+          clearInterval(agentLogTimer);
+          agentLogTimer = null;
+          loadAgents();
+        }
+      } catch {}
+    }
+
+    function openLogSheet(aid) {
+      logAgentId = aid;
+      openSheet("agentLogSheet");
+      refreshLogSheet();
+      if (agentLogTimer) clearInterval(agentLogTimer);
+      agentLogTimer = setInterval(refreshLogSheet, 1200);
+    }
+
+    // Tradeplace
+    async function loadTradeplace() {
+      try {
+        const res = await fetch("/api/tradeplace");
+        const data = await res.json();
+        $("tpDirSub").textContent = data.dir || "Общий контекст и файлы для всех агентов";
+
+        const ctxList = $("tpContextList");
+        const ctx = data.context || [];
+        ctxList.innerHTML = ctx.length
+          ? ctx.map((c) => `
+              <div class="tp-item">
+                <div class="tp-item-head">
+                  <span class="tp-key">${escapeHtml(c.key)}</span>
+                  <div style="display:flex;align-items:center;gap:6px;">
+                    <span class="tp-author">${escapeHtml(c.author || "User")}</span>
+                    <button class="session-del" data-del-ctx="${escapeHtml(c.id)}">${SVG.trash}</button>
+                  </div>
+                </div>
+                <div class="tp-val">${escapeHtml(c.value)}</div>
+              </div>
+            `).join("")
+          : `<div style="font-size:12.5px;color:var(--text-dim);padding:6px 0;">Контекст пуст — сюда автоматически публикуются ответы агентов.</div>`;
+
+        ctxList.querySelectorAll("[data-del-ctx]").forEach((b) => b.addEventListener("click", async () => {
+          await fetch(`/api/tradeplace/context/${encodeURIComponent(b.dataset.delCtx)}`, { method: "DELETE" });
+          loadTradeplace();
+        }));
+
+        const filesList = $("tpFilesList");
+        const files = data.files || [];
+        filesList.innerHTML = files.length
+          ? files.map((f) => `
+              <div class="tp-item">
+                <div class="tp-item-head">
+                  <button class="btn-ghost" style="border:none;background:none;padding:0;color:var(--text);font-family:var(--mono);" data-open-file="${escapeHtml(f.name)}">${SVG.folder}<span>${escapeHtml(f.name)}</span></button>
+                  <div style="display:flex;align-items:center;gap:6px;">
+                    <span style="font-size:11px;color:var(--text-dim);">${f.size} B</span>
+                    <button class="session-del" data-del-file="${escapeHtml(f.name)}">${SVG.trash}</button>
+                  </div>
+                </div>
+              </div>
+            `).join("")
+          : `<div style="font-size:12.5px;color:var(--text-dim);padding:6px 0;">Общих файлов пока нет.</div>`;
+
+        filesList.querySelectorAll("[data-open-file]").forEach((b) => b.addEventListener("click", async () => {
+          const r = await fetch(`/api/tradeplace/files/${encodeURIComponent(b.dataset.openFile)}`);
+          const d = await r.json();
+          $("tpFileNameInput").value = d.name || b.dataset.openFile;
+          $("tpFileContentInput").value = d.content || "";
+          openSheet("tpFileSheet");
+        }));
+        filesList.querySelectorAll("[data-del-file]").forEach((b) => b.addEventListener("click", async () => {
+          await fetch(`/api/tradeplace/files/${encodeURIComponent(b.dataset.delFile)}`, { method: "DELETE" });
+          loadTradeplace();
+        }));
+      } catch {}
+    }
+
+    $("newAgentBtn").addEventListener("click", () => openProfileEditor(null));
+    $("saveAgentBtn").addEventListener("click", saveAgentProfile);
+    $("confirmRunAgentBtn").addEventListener("click", confirmStartAgent);
+    $("refreshTpBtn").addEventListener("click", loadTradeplace);
+    $("addCtxBtn").addEventListener("click", () => {
+      $("tpCtxKeyInput").value = "";
+      $("tpCtxValInput").value = "";
+      openSheet("tpCtxSheet");
+    });
+    $("saveTpCtxBtn").addEventListener("click", async () => {
+      const key = $("tpCtxKeyInput").value.trim();
+      const value = $("tpCtxValInput").value.trim();
+      if (!key) { showToast("Укажи ключ"); return; }
+      await fetch("/api/tradeplace/context", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ key, value, author: "User" }),
+      });
+      closeAllModals();
+      loadTradeplace();
+      showToast("Контекст сохранён");
+    });
+    $("addFileBtn").addEventListener("click", () => {
+      $("tpFileNameInput").value = "";
+      $("tpFileContentInput").value = "";
+      openSheet("tpFileSheet");
+    });
+    $("saveTpFileBtn").addEventListener("click", async () => {
+      const name = $("tpFileNameInput").value.trim();
+      const content = $("tpFileContentInput").value;
+      if (!name) { showToast("Укажи имя файла"); return; }
+      await fetch("/api/tradeplace/files", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name, content }),
+      });
+      closeAllModals();
+      loadTradeplace();
+      showToast("Файл сохранён");
+    });
+
+    setInterval(() => {
+      if ($("agentsView").classList.contains("active")) loadAgents();
+    }, 3500);
+
+    
+    $("openCustomModelBtn").addEventListener("click", () => {
+      $("cmEndpointInput").value = "";
+      $("cmApiKeyInput").value = "";
+      $("cmModelInput").value = "";
+      openSheet("customModelSheet");
+      setTimeout(() => $("cmEndpointInput").focus(), 120);
+    });
+
+    $("saveCustomModelBtn").addEventListener("click", async () => {
+      const endpoint = $("cmEndpointInput").value.trim();
+      const api_key = $("cmApiKeyInput").value.trim();
+      const model = $("cmModelInput").value.trim();
+      if (!endpoint || !model) {
+        showToast("Укажи эндпоинт и название модели");
+        return;
+      }
+      const res = await fetch("/api/custom-models", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ endpoint, api_key, model }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        showToast(data.error || "Ошибка подключения");
+        return;
+      }
+      state.selectedModel = data.id;
+      localStorage.setItem("zc_model", state.selectedModel);
+      await loadModels(true);
+      closeAllModals();
+      showToast(`Подключена: ${model}`);
+    });
+
+    
+    // Termux Terminal Sheet
+    async function loadTerminalHistory() {
+      try {
+        const res = await fetch("/api/terminal/history", { headers: apiHeaders() });
+        const data = await res.json();
+        const log = $("termLog");
+        const items = data.history || [];
+        if (!items.length) {
+          log.innerHTML = `<div style="color:var(--text-dim);text-align:center;padding:24px 8px;">Здесь появляются твои команды и действия сторонних API-моделей (write_file, run_command).</div>`;
+          return;
+        }
+        log.innerHTML = items.map((it) => {
+          const ok = it.exit_code === 0;
+          const badgeColor = ok ? "var(--ok)" : "var(--err)";
+          return `
+            <div style="border-bottom:1px solid rgba(255,255,255,0.06);padding-bottom:8px;">
+              <div style="display:flex;justify-content:space-between;gap:8px;margin-bottom:4px;">
+                <span style="color:#f4f4f7;word-break:break-all;">$ ${escapeHtml(it.command)}</span>
+                <span style="color:${badgeColor};flex-shrink:0;font-size:10.5px;">[${escapeHtml(it.source || "user")}] ${it.exit_code}</span>
+              </div>
+              ${it.stdout ? `<pre style="margin:0;white-space:pre-wrap;word-break:break-word;color:#d4d4e0;">${escapeHtml(it.stdout)}</pre>` : ""}
+              ${it.stderr ? `<pre style="margin:4px 0 0;white-space:pre-wrap;word-break:break-word;color:#fca5a5;">${escapeHtml(it.stderr)}</pre>` : ""}
+            </div>
+          `;
+        }).join("");
+        log.scrollTop = log.scrollHeight;
+      } catch {}
+    }
+
+    async function runTerminalCommand() {
+      const inp = $("termCmdInput");
+      const cmd = inp.value.trim();
+      if (!cmd) return;
+      inp.value = "";
+      try {
+        await fetch("/api/terminal", {
+          method: "POST",
+          headers: apiHeaders(),
+          body: JSON.stringify({ command: cmd, directory: state.workdir }),
+        });
+        await loadTerminalHistory();
+      } catch {
+        showToast("Ошибка выполнения команды");
+      }
+    }
+
+    $("openTerminalBtn").addEventListener("click", () => {
+      openSheet("termSheet");
+      loadTerminalHistory();
+      setTimeout(() => $("termCmdInput").focus(), 120);
+    });
+    $("refreshTermBtn").addEventListener("click", loadTerminalHistory);
+    $("clearTermBtn").addEventListener("click", async () => {
+      await fetch("/api/terminal/history", { method: "DELETE" });
+      loadTerminalHistory();
+    });
+    $("runTermBtn").addEventListener("click", runTerminalCommand);
+    $("termCmdInput").addEventListener("keydown", (e) => {
+      if (e.key === "Enter") { e.preventDefault(); runTerminalCommand(); }
+    });
+
+
+    // =========================================================
+    // ZeroCode Customization (MCP, Skills, System Prompts, Theme)
+    // =========================================================
+    const THEME_PRESETS = [
+      { id: "obsidian", name: "Obsidian", bg: "#050507", accent: "#818cf8", text: "#f4f4f7", glass_opacity: 72, blur: 22, bg_pattern: "dots", radius: 18 },
+      { id: "midnight", name: "Midnight Blue", bg: "#060b16", accent: "#38bdf8", text: "#eef4ff", glass_opacity: 74, blur: 24, bg_pattern: "glow", radius: 18 },
+      { id: "emerald", name: "Emerald", bg: "#040c0a", accent: "#34d399", text: "#ecfbf5", glass_opacity: 74, blur: 20, bg_pattern: "dots", radius: 16 },
+      { id: "crimson", name: "Crimson Glass", bg: "#0e0609", accent: "#fb7185", text: "#fff1f3", glass_opacity: 74, blur: 22, bg_pattern: "glow", radius: 18 },
+      { id: "amber", name: "Amber Carbon", bg: "#0c0905", accent: "#fbbf24", text: "#fff9ec", glass_opacity: 76, blur: 20, bg_pattern: "grid", radius: 14 },
+      { id: "mono", name: "Graphite Mono", bg: "#0a0a0c", accent: "#e4e4ec", text: "#f5f5f7", glass_opacity: 78, blur: 18, bg_pattern: "solid", radius: 12 },
+      { id: "light", name: "Light Glass", bg: "#f1f4f9", accent: "#4f46e5", text: "#141824", glass_opacity: 84, blur: 22, bg_pattern: "dots", radius: 18 },
+    ];
+    const DEFAULT_THEME = { ...THEME_PRESETS[0], font_scale: 100 };
+
+    const PROMPT_TEMPLATES = {
+      concise: { name: "Лаконичный инженер", content: "Отвечай кратко и по делу. Сначала решение, потом при необходимости пояснение. Избегай лишней воды и очевидных оговорок." },
+      reviewer: { name: "Строгий ревьюер", content: "Ищи реальные баги, краевые случаи, гонки и уязвимости. Предлагай минимальные и безопасные исправления с коротким обоснованием." },
+      tutor: { name: "Понятный наставник", content: "Объясняй сложные концепции шаг за шагом, с простыми примерами кода и коротким итогом, что именно запомнить." },
+    };
+
+    let custData = { mcp_servers: [], skills: [], system_prompts: [], theme: { ...DEFAULT_THEME } };
+    let editingSkillId = null;
+    let editingPromptId = null;
+    let themeSaveTimer = null;
+
+    function hexToRgb(hex) {
+      const m = /^#?([a-f\d]{2})([a-f\d]{2})([a-f\d]{2})$/i.exec(String(hex || "").trim());
+      if (!m) return { r: 16, g: 16, b: 22 };
+      return { r: parseInt(m[1], 16), g: parseInt(m[2], 16), b: parseInt(m[3], 16) };
+    }
+    function rgbLuma(r, g, b) {
+      return (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+    }
+
+    function applyTheme(rawTheme) {
+      const t = { ...DEFAULT_THEME, ...(rawTheme || {}) };
+      const root = document.documentElement;
+      const bgRgb = hexToRgb(t.bg);
+      const acRgb = hexToRgb(t.accent);
+      const isLight = rgbLuma(bgRgb.r, bgRgb.g, bgRgb.b) > 0.62;
+      const isAccentDark = rgbLuma(acRgb.r, acRgb.g, acRgb.b) < 0.52;
+
+      root.style.setProperty("--bg", t.bg);
+      root.style.setProperty("--text", t.text);
+      root.style.setProperty("--accent-color", t.accent);
+      root.style.setProperty("--accent-soft", `rgba(${acRgb.r}, ${acRgb.g}, ${acRgb.b}, ${isLight ? 0.13 : 0.17})`);
+      root.style.setProperty("--accent-border", `rgba(${acRgb.r}, ${acRgb.g}, ${acRgb.b}, ${isLight ? 0.35 : 0.42})`);
+      root.style.setProperty("--bg-glow-1", `rgba(${acRgb.r}, ${acRgb.g}, ${acRgb.b}, ${isLight ? 0.12 : 0.16})`);
+      root.style.setProperty("--bg-glow-2", `rgba(${Math.min(255, acRgb.r + 30)}, ${Math.max(0, acRgb.g - 20)}, ${acRgb.b}, ${isLight ? 0.06 : 0.09})`);
+      root.style.setProperty("--bg-dot", isLight ? "rgba(15, 23, 42, 0.12)" : "rgba(255, 255, 255, 0.11)");
+      root.style.setProperty("--glass-rgb", isLight ? "255, 255, 255" : `${Math.min(255, bgRgb.r + 12)}, ${Math.min(255, bgRgb.g + 12)}, ${Math.min(255, bgRgb.b + 16)}`);
+      root.style.setProperty("--glass-alpha", String(Math.max(0.35, Math.min(0.96, (Number(t.glass_opacity) || 72) / 100))));
+      root.style.setProperty("--glass-blur", `${Math.max(0, Math.min(32, Number(t.blur ?? 22)))}px`);
+      root.style.setProperty("--radius-ui", `${Math.max(6, Math.min(26, Number(t.radius ?? 18)))}px`);
+      root.style.setProperty("--text-muted", isLight ? "#475569" : "#9898a8");
+      root.style.setProperty("--text-dim", isLight ? "#64748b" : "#666676");
+      root.style.setProperty("--border", isLight ? "rgba(15, 23, 42, 0.11)" : "rgba(255, 255, 255, 0.10)");
+      root.style.setProperty("--border-strong", isLight ? "rgba(15, 23, 42, 0.22)" : "rgba(255, 255, 255, 0.18)");
+      root.style.setProperty("--glass-soft", isLight ? "rgba(15, 23, 42, 0.04)" : "rgba(255, 255, 255, 0.045)");
+      root.style.setProperty("--glass-hover", isLight ? "rgba(15, 23, 42, 0.08)" : "rgba(255, 255, 255, 0.09)");
+
+      document.body.dataset.bgPattern = t.bg_pattern || "dots";
+      document.body.dataset.themeMode = isLight ? "light" : "dark";
+      document.body.dataset.accentDark = isAccentDark ? "true" : "false";
+      document.documentElement.style.fontSize = `${Math.max(88, Math.min(114, Number(t.font_scale || 100)))}%`;
+
+      const metaTheme = document.querySelector('meta[name="theme-color"]');
+      if (metaTheme) metaTheme.setAttribute("content", t.bg);
+
+      custData.theme = t;
+      try { localStorage.setItem("zc_theme", JSON.stringify(t)); } catch {}
+      syncThemeControls();
+    }
+
+    function syncThemeControls() {
+      const t = custData.theme || DEFAULT_THEME;
+      if (!$("themeBgColor")) return;
+      $("themeBgColor").value = t.bg || "#050507";
+      $("themeBgHex").textContent = (t.bg || "#050507").toUpperCase();
+      $("themeAccentColor").value = t.accent || "#818cf8";
+      $("themeAccentHex").textContent = (t.accent || "#818cf8").toUpperCase();
+      $("themeTextColor").value = t.text || "#f4f4f7";
+      $("themeTextHex").textContent = (t.text || "#f4f4f7").toUpperCase();
+      $("themeOpacityRange").value = t.glass_opacity ?? 72;
+      $("themeOpacityVal").textContent = `${t.glass_opacity ?? 72}%`;
+      $("themeBlurRange").value = t.blur ?? 22;
+      $("themeBlurVal").textContent = `${t.blur ?? 22}px`;
+      $("themeRadiusRange").value = t.radius ?? 18;
+      $("themeRadiusVal").textContent = `${t.radius ?? 18}px`;
+      $("themeFontRange").value = t.font_scale ?? 100;
+      $("themeFontVal").textContent = `${t.font_scale ?? 100}%`;
+      document.querySelectorAll("#themePatternGrid .pattern-opt").forEach((b) => {
+        b.classList.toggle("active", b.dataset.pattern === (t.bg_pattern || "dots"));
+      });
+      document.querySelectorAll("#themePresetGrid .preset-card").forEach((b) => {
+        b.classList.toggle("active", b.dataset.preset === t.preset);
+      });
+    }
+
+    function scheduleThemeSave() {
+      clearTimeout(themeSaveTimer);
+      themeSaveTimer = setTimeout(async () => {
+        try {
+          await fetch("/api/customization/theme", {
+            method: "PUT",
+            headers: apiHeaders(),
+            body: JSON.stringify(custData.theme),
+          });
+        } catch {}
+      }, 280);
+    }
+
+    function renderThemePresets() {
+      const grid = $("themePresetGrid");
+      if (!grid) return;
+      grid.innerHTML = THEME_PRESETS.map((p) => `
+        <button class="preset-card ${custData.theme.preset === p.id ? "active" : ""}" data-preset="${p.id}" type="button">
+          <span class="preset-swatch" style="background:${p.bg};--sw-accent:${p.accent};"></span>
+          <span>${escapeHtml(p.name)}</span>
+        </button>
+      `).join("");
+      grid.querySelectorAll("[data-preset]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const pr = THEME_PRESETS.find((x) => x.id === btn.dataset.preset);
+          if (!pr) return;
+          applyTheme({ ...custData.theme, ...pr, preset: pr.id });
+          scheduleThemeSave();
+          showToast(`Тема: ${pr.name}`);
+        });
+      });
+    }
+
+    function updateMcpDocs() {
+      const list = custData.mcp_servers || [];
+      const first = list[0];
+      const sampleUrl = first ? first.url : "https://example.com/mcp";
+      const authLine = (first && first.has_api_key) ? '  -H "Authorization: Bearer YOUR_TOKEN" \\\n' : "";
+      const curl = [
+        `curl -X POST "${sampleUrl}" \\`,
+        '  -H "Content-Type: application/json" \\',
+        ...(authLine ? ['  -H "Authorization: Bearer YOUR_TOKEN" \\'] : []),
+        "  -d '{\n    \"jsonrpc\": \"2.0\",\n    \"id\": 1,\n    \"method\": \"tools/list\",\n    \"params\": {}\n  }'",
+      ].join("\n");
+      if ($("mcpCurlExample")) $("mcpCurlExample").textContent = curl;
+
+      const sel = $("mcpTestTarget");
+      if (sel) {
+        if (!list.length) {
+          sel.innerHTML = '<option value="">Сначала добавь MCP</option>';
+        } else {
+          const cur = sel.value;
+          sel.innerHTML = list.map((m) => `<option value="${escapeHtml(m.id)}">${escapeHtml(m.name)}</option>`).join("");
+          if (list.some((m) => m.id === cur)) sel.value = cur;
+        }
+      }
+    }
+
+    function renderMcpList() {
+      const list = custData.mcp_servers || [];
+      $("mcpCountPill").textContent = String(list.length);
+      const wrap = $("mcpList");
+      if (!list.length) {
+        wrap.innerHTML = '<p class="cust-note" style="text-align:center;padding:8px 0;">Пока нет подключённых MCP-серверов. Вставь ссылку выше.</p>';
+        updateMcpDocs();
+        return;
+      }
+      wrap.innerHTML = list.map((m) => `
+        <div class="cust-item ${m.enabled ? "" : "disabled"}">
+          <div class="cust-item-head">
+            <span class="cust-item-name">${escapeHtml(m.name)}</span>
+            <span class="status-pill ${m.enabled ? "running" : ""}">${m.enabled ? "Вкл" : "Выкл"}</span>
+          </div>
+          <div class="cust-item-url">${escapeHtml(m.url)}${m.has_api_key ? "  [Bearer]" : ""}</div>
+          <div class="cust-item-actions">
+            <button class="btn-agent" data-mcp-toggle="${escapeHtml(m.id)}" data-enabled="${m.enabled ? "1" : "0"}" type="button">${m.enabled ? "Выключить" : "Включить"}</button>
+            <button class="btn-agent" data-mcp-test="${escapeHtml(m.id)}" type="button">Проверить</button>
+            <button class="btn-agent danger" data-mcp-del="${escapeHtml(m.id)}" type="button">Удалить</button>
+          </div>
+        </div>
+      `).join("");
+
+      wrap.querySelectorAll("[data-mcp-toggle]").forEach((b) => {
+        b.addEventListener("click", async () => {
+          const next = b.dataset.enabled !== "1";
+          await fetch(`/api/customization/mcp/${encodeURIComponent(b.dataset.mcpToggle)}`, {
+            method: "PATCH",
+            headers: apiHeaders(),
+            body: JSON.stringify({ enabled: next }),
+          });
+          await loadCustomization();
+        });
+      });
+      wrap.querySelectorAll("[data-mcp-test]").forEach((b) => {
+        b.addEventListener("click", async () => {
+          const out = $("mcpTestOutput");
+          out.style.display = "block";
+          out.textContent = "Проверка MCP (initialize + tools/list)...";
+          try {
+            const res = await fetch("/api/customization/mcp/test", {
+              method: "POST",
+              headers: apiHeaders(),
+              body: JSON.stringify({ id: b.dataset.mcpTest }),
+            });
+            const data = await res.json();
+            const toolNames = (data.tools || []).map((x) => x.name).filter(Boolean);
+            const head = data.ok
+              ? `OK (инструментов: ${toolNames.length}${toolNames.length ? " — " + toolNames.join(", ") : ""})\n\n`
+              : `Ошибка подключения\n\n`;
+            out.textContent = head + JSON.stringify(data, null, 2).slice(0, 3500);
+          } catch (e) {
+            out.textContent = "Ошибка запроса: " + e.message;
+          }
+        });
+      });
+      wrap.querySelectorAll("[data-mcp-del]").forEach((b) => {
+        b.addEventListener("click", async () => {
+          await fetch(`/api/customization/mcp/${encodeURIComponent(b.dataset.mcpDel)}`, { method: "DELETE" });
+          showToast("MCP удалён");
+          await loadCustomization();
+        });
+      });
+      updateMcpDocs();
+    }
+
+    function renderSkillsList() {
+      const list = custData.skills || [];
+      $("skillsCountPill").textContent = String(list.length);
+      const wrap = $("skillsList");
+      if (!list.length) {
+        wrap.innerHTML = '<p class="cust-note" style="text-align:center;padding:8px 0;">Скиллов пока нет. Добавь инструкцию выше — она подключится к контексту моделей.</p>';
+        return;
+      }
+      wrap.innerHTML = list.map((s) => `
+        <div class="cust-item ${s.enabled ? "" : "disabled"}">
+          <div class="cust-item-head">
+            <span class="cust-item-name">${escapeHtml(s.name)}</span>
+            <span class="status-pill ${s.enabled ? "running" : ""}">${s.enabled ? "Активен" : "Пауза"}</span>
+          </div>
+          ${s.trigger ? `<div class="cust-item-url">Триггер: ${escapeHtml(s.trigger)}</div>` : ""}
+          <div class="cust-item-body">${escapeHtml(s.content)}</div>
+          <div class="cust-item-actions">
+            <button class="btn-agent" data-sk-toggle="${escapeHtml(s.id)}" data-enabled="${s.enabled ? "1" : "0"}" type="button">${s.enabled ? "Отключить" : "Включить"}</button>
+            <button class="btn-agent" data-sk-edit="${escapeHtml(s.id)}" type="button">Изменить</button>
+            <button class="btn-agent danger" data-sk-del="${escapeHtml(s.id)}" type="button">Удалить</button>
+          </div>
+        </div>
+      `).join("");
+
+      wrap.querySelectorAll("[data-sk-toggle]").forEach((b) => {
+        b.addEventListener("click", async () => {
+          const next = b.dataset.enabled !== "1";
+          await fetch(`/api/customization/skills/${encodeURIComponent(b.dataset.skToggle)}`, {
+            method: "PATCH",
+            headers: apiHeaders(),
+            body: JSON.stringify({ enabled: next }),
+          });
+          await loadCustomization();
+        });
+      });
+      wrap.querySelectorAll("[data-sk-edit]").forEach((b) => {
+        b.addEventListener("click", () => {
+          const s = (custData.skills || []).find((x) => x.id === b.dataset.skEdit);
+          if (!s) return;
+          editingSkillId = s.id;
+          $("skillFormTitle").textContent = "Редактировать Skill";
+          $("resetSkillFormBtn").style.display = "inline-flex";
+          $("skillNameInput").value = s.name || "";
+          $("skillTriggerInput").value = s.trigger || "";
+          $("skillContentInput").value = s.content || "";
+        });
+      });
+      wrap.querySelectorAll("[data-sk-del]").forEach((b) => {
+        b.addEventListener("click", async () => {
+          await fetch(`/api/customization/skills/${encodeURIComponent(b.dataset.skDel)}`, { method: "DELETE" });
+          showToast("Skill удалён");
+          await loadCustomization();
+        });
+      });
+    }
+
+    function renderPromptsList() {
+      const list = custData.system_prompts || [];
+      $("promptsCountPill").textContent = String(list.length);
+      const wrap = $("promptsList");
+      if (!list.length) {
+        wrap.innerHTML = '<p class="cust-note" style="text-align:center;padding:8px 0;">Системных промптов пока нет. Создай свой или нажми шаблон выше.</p>';
+        return;
+      }
+      wrap.innerHTML = list.map((p) => `
+        <div class="cust-item ${p.active ? "" : "disabled"}">
+          <div class="cust-item-head">
+            <span class="cust-item-name">${escapeHtml(p.name)}</span>
+            <span class="status-pill ${p.active ? "running" : ""}">${p.active ? "Активен" : "Выкл"}</span>
+          </div>
+          <div class="cust-item-body">${escapeHtml(p.content)}</div>
+          <div class="cust-item-actions">
+            <button class="btn-agent" data-pr-toggle="${escapeHtml(p.id)}" data-active="${p.active ? "1" : "0"}" type="button">${p.active ? "Отключить" : "Активировать"}</button>
+            <button class="btn-agent" data-pr-edit="${escapeHtml(p.id)}" type="button">Изменить</button>
+            <button class="btn-agent danger" data-pr-del="${escapeHtml(p.id)}" type="button">Удалить</button>
+          </div>
+        </div>
+      `).join("");
+
+      wrap.querySelectorAll("[data-pr-toggle]").forEach((b) => {
+        b.addEventListener("click", async () => {
+          const next = b.dataset.active !== "1";
+          await fetch(`/api/customization/prompts/${encodeURIComponent(b.dataset.prToggle)}`, {
+            method: "PATCH",
+            headers: apiHeaders(),
+            body: JSON.stringify({ active: next }),
+          });
+          await loadCustomization();
+        });
+      });
+      wrap.querySelectorAll("[data-pr-edit]").forEach((b) => {
+        b.addEventListener("click", () => {
+          const p = (custData.system_prompts || []).find((x) => x.id === b.dataset.prEdit);
+          if (!p) return;
+          editingPromptId = p.id;
+          $("promptFormTitle").textContent = "Редактировать промпт";
+          $("resetPromptFormBtn").style.display = "inline-flex";
+          $("promptNameInput").value = p.name || "";
+          $("promptContentInput").value = p.content || "";
+        });
+      });
+      wrap.querySelectorAll("[data-pr-del]").forEach((b) => {
+        b.addEventListener("click", async () => {
+          await fetch(`/api/customization/prompts/${encodeURIComponent(b.dataset.prDel)}`, { method: "DELETE" });
+          showToast("Промпт удалён");
+          await loadCustomization();
+        });
+      });
+    }
+
+    async function loadCustomization() {
+      try {
+        const res = await fetch("/api/customization", { headers: apiHeaders() });
+        const data = await res.json();
+        custData = {
+          mcp_servers: Array.isArray(data.mcp_servers) ? data.mcp_servers : [],
+          skills: Array.isArray(data.skills) ? data.skills : [],
+          system_prompts: Array.isArray(data.system_prompts) ? data.system_prompts : [],
+          theme: { ...DEFAULT_THEME, ...(data.theme || {}) },
+        };
+        applyTheme(custData.theme);
+        renderMcpList();
+        renderSkillsList();
+        renderPromptsList();
+        renderThemePresets();
+      } catch {
+        // Offline/local preview fallback
+        renderMcpList();
+        renderSkillsList();
+        renderPromptsList();
+        renderThemePresets();
+      }
+    }
+
+    // Bind Settings Navigation
+    $("openSettingsBtn").addEventListener("click", () => {
+      const isOpen = $("settingsView").classList.contains("active");
+      switchMode(isOpen ? "chat" : "settings");
+    });
+    $("closeSettingsBtn").addEventListener("click", () => switchMode("chat"));
+
+    document.querySelectorAll("[data-cust-tab]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const tab = btn.dataset.custTab;
+        document.querySelectorAll("[data-cust-tab]").forEach((b) => b.classList.toggle("active", b.dataset.custTab === tab));
+        $("custPaneMcp").classList.toggle("active", tab === "mcp");
+        $("custPaneSkills").classList.toggle("active", tab === "skills");
+        $("custPanePrompts").classList.toggle("active", tab === "prompts");
+        $("custPaneTheme").classList.toggle("active", tab === "theme");
+      });
+    });
+
+    // Bind MCP Actions
+    $("saveMcpBtn").addEventListener("click", async () => {
+      const url = $("mcpUrlInput").value.trim();
+      const name = $("mcpNameInput").value.trim();
+      const api_key = $("mcpKeyInput").value.trim();
+      const headers = $("mcpHeadersInput").value.trim();
+      if (!url) { showToast("Вставь ссылку MCP"); return; }
+      try {
+        const res = await fetch("/api/customization/mcp", {
+          method: "POST",
+          headers: apiHeaders(),
+          body: JSON.stringify({ name, url, api_key, headers }),
+        });
+        const data = await res.json();
+        if (!res.ok) { showToast(data.error || "Ошибка добавления MCP"); return; }
+        $("mcpNameInput").value = "";
+        $("mcpUrlInput").value = "";
+        $("mcpKeyInput").value = "";
+        $("mcpHeadersInput").value = "";
+        showToast("MCP подключён");
+        await loadCustomization();
+      } catch {
+        showToast("Ошибка сети при сохранении MCP");
+      }
+    });
+
+    $("testNewMcpBtn").addEventListener("click", async () => {
+      const url = $("mcpUrlInput").value.trim();
+      if (!url) { showToast("Сначала введи URL MCP"); return; }
+      const api_key = $("mcpKeyInput").value.trim();
+      let headers = {};
+      const hRaw = $("mcpHeadersInput").value.trim();
+      if (hRaw) {
+        try { headers = JSON.parse(hRaw); } catch { showToast("Headers — невалидный JSON"); return; }
+      }
+      const out = $("mcpTestOutput");
+      out.style.display = "block";
+      out.textContent = "Проверка URL...";
+      try {
+        const res = await fetch("/api/customization/mcp/test", {
+          method: "POST",
+          headers: apiHeaders(),
+          body: JSON.stringify({ url, api_key, headers }),
+        });
+        const data = await res.json();
+        out.textContent = JSON.stringify(data, null, 2).slice(0, 3500);
+      } catch (e) {
+        out.textContent = "Ошибка: " + e.message;
+      }
+    });
+
+    $("copyMcpCurlBtn").addEventListener("click", async () => {
+      const txt = $("mcpCurlExample").textContent || "";
+      try {
+        await navigator.clipboard.writeText(txt);
+        showToast("curl скопирован");
+      } catch {
+        showToast("Не удалось скопировать");
+      }
+    });
+
+    $("sendMcpTestBtn").addEventListener("click", async () => {
+      const target = $("mcpTestTarget").value || $("mcpUrlInput").value.trim();
+      if (!target) { showToast("Добавь или выбери MCP-сервер"); return; }
+      const method = $("mcpTestMethod").value;
+      let params = {};
+      try {
+        const raw = $("mcpTestParams").value.trim();
+        params = raw ? JSON.parse(raw) : {};
+      } catch {
+        showToast("Params должен быть валидным JSON");
+        return;
+      }
+      const out = $("mcpTestOutput");
+      out.style.display = "block";
+      out.textContent = `Отправка ${method}...`;
+      try {
+        const payload = target.startsWith("http") ? { url: target, method, params } : { id: target, method, params };
+        const res = await fetch("/api/customization/mcp/call", {
+          method: "POST",
+          headers: apiHeaders(),
+          body: JSON.stringify(payload),
+        });
+        const data = await res.json();
+        out.textContent = JSON.stringify(data, null, 2).slice(0, 3800);
+      } catch (e) {
+        out.textContent = "Ошибка: " + e.message;
+      }
+    });
+
+    // Bind Skills Actions
+    function resetSkillForm() {
+      editingSkillId = null;
+      $("skillFormTitle").textContent = "Новый Skill";
+      $("resetSkillFormBtn").style.display = "none";
+      $("skillNameInput").value = "";
+      $("skillTriggerInput").value = "";
+      $("skillContentInput").value = "";
+    }
+    $("resetSkillFormBtn").addEventListener("click", resetSkillForm);
+    $("saveSkillBtn").addEventListener("click", async () => {
+      const name = $("skillNameInput").value.trim();
+      const trigger = $("skillTriggerInput").value.trim();
+      const content = $("skillContentInput").value.trim();
+      if (!name || !content) { showToast("Заполни название и инструкцию"); return; }
+      try {
+        const res = await fetch("/api/customization/skills", {
+          method: "POST",
+          headers: apiHeaders(),
+          body: JSON.stringify({ id: editingSkillId || undefined, name, trigger, content }),
+        });
+        const data = await res.json();
+        if (!res.ok) { showToast(data.error || "Ошибка сохранения"); return; }
+        resetSkillForm();
+        showToast("Skill сохранён");
+        await loadCustomization();
+      } catch {
+        showToast("Ошибка сети");
+      }
+    });
+
+    // Bind System Prompts Actions
+    function resetPromptForm() {
+      editingPromptId = null;
+      $("promptFormTitle").textContent = "Свой системный промпт";
+      $("resetPromptFormBtn").style.display = "none";
+      $("promptNameInput").value = "";
+      $("promptContentInput").value = "";
+    }
+    $("resetPromptFormBtn").addEventListener("click", resetPromptForm);
+    document.querySelectorAll("[data-prompt-tpl]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const tpl = PROMPT_TEMPLATES[btn.dataset.promptTpl];
+        if (!tpl) return;
+        $("promptNameInput").value = tpl.name;
+        $("promptContentInput").value = tpl.content;
+      });
+    });
+    $("savePromptBtn").addEventListener("click", async () => {
+      const name = $("promptNameInput").value.trim();
+      const content = $("promptContentInput").value.trim();
+      if (!name || !content) { showToast("Заполни название и текст промпта"); return; }
+      try {
+        const res = await fetch("/api/customization/prompts", {
+          method: "POST",
+          headers: apiHeaders(),
+          body: JSON.stringify({ id: editingPromptId || undefined, name, content }),
+        });
+        const data = await res.json();
+        if (!res.ok) { showToast(data.error || "Ошибка сохранения"); return; }
+        resetPromptForm();
+        showToast("Промпт сохранён");
+        await loadCustomization();
+      } catch {
+        showToast("Ошибка сети");
+      }
+    });
+
+    // Bind Theme Controls
+    ["themeBgColor", "themeAccentColor", "themeTextColor"].forEach((id) => {
+      $(id).addEventListener("input", () => {
+        const key = id === "themeBgColor" ? "bg" : id === "themeAccentColor" ? "accent" : "text";
+        applyTheme({ ...custData.theme, preset: "custom", [key]: $(id).value });
+        scheduleThemeSave();
+      });
+    });
+    [
+      ["themeOpacityRange", "glass_opacity"],
+      ["themeBlurRange", "blur"],
+      ["themeRadiusRange", "radius"],
+      ["themeFontRange", "font_scale"],
+    ].forEach(([id, key]) => {
+      $(id).addEventListener("input", () => {
+        applyTheme({ ...custData.theme, [key]: Number($(id).value) });
+        scheduleThemeSave();
+      });
+    });
+    document.querySelectorAll("#themePatternGrid .pattern-opt").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        applyTheme({ ...custData.theme, bg_pattern: btn.dataset.pattern });
+        scheduleThemeSave();
+      });
+    });
+    $("resetThemeBtn").addEventListener("click", () => {
+      applyTheme({ ...DEFAULT_THEME });
+      scheduleThemeSave();
+      showToast("Тема сброшена");
+    });
+
+    // Apply cached theme immediately on load to avoid flash
+    try {
+      const cachedTheme = JSON.parse(localStorage.getItem("zc_theme") || "null");
+      if (cachedTheme && typeof cachedTheme === "object") applyTheme(cachedTheme);
+    } catch {}
+    renderThemePresets();
+    updateMcpDocs();
+
+    // Boot
+    loadAgents();
+    updateWorkdirLabels();
+    updateReasoningLabel();
+    updateModelLabel();
+    checkHealth();
+    loadModels();
+    loadSessions();
+    setInterval(checkHealth, 15000);
+  </script>
+</body>
+</html>

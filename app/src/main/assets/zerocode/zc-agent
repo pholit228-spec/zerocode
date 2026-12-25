@@ -1,0 +1,199 @@
+#!/usr/bin/env python3
+"""ZeroCode CLI helper for OpenCode models and Termux shell users.
+
+Lets OpenCode models manage ZeroCode agents and Tradeplace via simple shell commands:
+  zc-agent list
+  zc-agent start <id_or_name> <task...> [--workdir PATH]
+  zc-agent stop <id_or_name>
+  zc-agent log <id_or_name> [--tail N]
+  zc-agent tradeplace [read]
+  zc-agent tradeplace post <key> <value...> [--author NAME]
+"""
+
+import json
+import os
+import sys
+import urllib.error
+import urllib.parse
+import urllib.request
+
+BASE_URL = (
+    os.environ.get("ZEROCODE_URL")
+    or f"http://127.0.0.1:{os.environ.get('ZEROCODE_PORT', '8787')}"
+).rstrip("/")
+
+
+def _req(method: str, path: str, body=None, timeout: int = 20):
+    url = BASE_URL + path
+    data = None
+    headers = {"Accept": "application/json"}
+    if body is not None:
+        data = json.dumps(body, ensure_ascii=False).encode("utf-8")
+        headers["Content-Type"] = "application/json"
+    req = urllib.request.Request(url, data=data, headers=headers, method=method)
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            raw = resp.read().decode("utf-8", errors="replace")
+            return resp.status, (json.loads(raw) if raw.strip() else {})
+    except urllib.error.HTTPError as e:
+        raw = e.read().decode("utf-8", errors="replace")
+        try:
+            payload = json.loads(raw)
+        except Exception:
+            payload = {"error": raw or str(e)}
+        return e.code, payload
+    except Exception as e:
+        return 0, {"error": f"Cannot reach ZeroCode at {BASE_URL}: {e}"}
+
+
+def _resolve_agent_id(query: str):
+    st, data = _req("GET", "/api/agents")
+    if not (200 <= st < 300):
+        return None, data.get("error") or f"HTTP {st}"
+    agents = data.get("agents") or []
+    q = query.strip()
+    q_low = q.lower()
+    for a in agents:
+        if str(a.get("id") or "") == q:
+            return str(a["id"]), None
+    for a in agents:
+        if str(a.get("name") or "").strip().lower() == q_low:
+            return str(a["id"]), None
+    for a in agents:
+        if q_low in str(a.get("name") or "").strip().lower():
+            return str(a["id"]), None
+    return None, f"Agent not found: {query}"
+
+
+def _print_json(obj):
+    print(json.dumps(obj, ensure_ascii=False, indent=2))
+
+
+def main(argv):
+    if len(argv) < 2 or argv[1] in ("-h", "--help", "help"):
+        print(__doc__.strip())
+        return 0
+
+    cmd = argv[1].lower()
+    args = argv[2:]
+
+    if cmd in ("list", "ls"):
+        st, data = _req("GET", "/api/agents")
+        if not (200 <= st < 300):
+            print(f"Error ({st}): {data.get('error')}", file=sys.stderr)
+            return 1
+        out = []
+        for a in data.get("agents") or []:
+            out.append({
+                "id": a.get("id"),
+                "name": a.get("name"),
+                "role": a.get("role"),
+                "status": a.get("status", "idle"),
+                "model": a.get("model"),
+                "last_task": a.get("last_task") or a.get("task") or "",
+            })
+        _print_json({"agents": out})
+        return 0
+
+    if cmd == "start":
+        if len(args) < 2:
+            print("Usage: zc-agent start <id_or_name> <task...> [--workdir PATH]", file=sys.stderr)
+            return 2
+        target = args[0]
+        rest = args[1:]
+        workdir = None
+        task_parts = []
+        i = 0
+        while i < len(rest):
+            if rest[i] == "--workdir" and i + 1 < len(rest):
+                workdir = rest[i + 1]
+                i += 2
+            else:
+                task_parts.append(rest[i])
+                i += 1
+        task = " ".join(task_parts).strip()
+        if not task:
+            print("Error: empty task", file=sys.stderr)
+            return 2
+        aid, err = _resolve_agent_id(target)
+        if not aid:
+            print(f"Error: {err}", file=sys.stderr)
+            return 1
+        payload = {"task": task}
+        if workdir:
+            payload["workdir"] = workdir
+        st, data = _req("POST", f"/api/agents/{urllib.parse.quote(aid, safe='')}/start", payload)
+        _print_json(data)
+        return 0 if (200 <= st < 300 and data.get("ok", True)) else 1
+
+    if cmd == "stop":
+        if not args:
+            print("Usage: zc-agent stop <id_or_name>", file=sys.stderr)
+            return 2
+        aid, err = _resolve_agent_id(args[0])
+        if not aid:
+            print(f"Error: {err}", file=sys.stderr)
+            return 1
+        st, data = _req("POST", f"/api/agents/{urllib.parse.quote(aid, safe='')}/stop", {})
+        _print_json(data)
+        return 0 if (200 <= st < 300) else 1
+
+    if cmd in ("log", "logs", "status"):
+        if not args:
+            print("Usage: zc-agent log <id_or_name> [--tail N]", file=sys.stderr)
+            return 2
+        target = args[0]
+        tail = 40
+        if len(args) >= 3 and args[1] == "--tail":
+            try:
+                tail = max(1, int(args[2]))
+            except ValueError:
+                pass
+        aid, err = _resolve_agent_id(target)
+        if not aid:
+            print(f"Error: {err}", file=sys.stderr)
+            return 1
+        st, data = _req("GET", f"/api/agents/{urllib.parse.quote(aid, safe='')}/log")
+        if not (200 <= st < 300):
+            print(f"Error ({st}): {data.get('error')}", file=sys.stderr)
+            return 1
+        if isinstance(data.get("logs"), list):
+            data["logs"] = data["logs"][-tail:]
+        _print_json(data)
+        return 0
+
+    if cmd in ("tradeplace", "tp"):
+        sub = args[0].lower() if args else "read"
+        if sub in ("read", "list", "get"):
+            st, data = _req("GET", "/api/tradeplace")
+            _print_json(data)
+            return 0 if (200 <= st < 300) else 1
+        if sub in ("post", "set", "put"):
+            rest = args[1:]
+            author = "OpenCode"
+            pos = []
+            i = 0
+            while i < len(rest):
+                if rest[i] == "--author" and i + 1 < len(rest):
+                    author = rest[i + 1]
+                    i += 2
+                else:
+                    pos.append(rest[i])
+                    i += 1
+            if len(pos) < 2:
+                print("Usage: zc-agent tradeplace post <key> <value...> [--author NAME]", file=sys.stderr)
+                return 2
+            key = pos[0]
+            val = " ".join(pos[1:])
+            st, data = _req("POST", "/api/tradeplace/context", {"key": key, "value": val, "author": author})
+            _print_json(data)
+            return 0 if (200 <= st < 300) else 1
+        print(f"Unknown tradeplace subcommand: {sub}", file=sys.stderr)
+        return 2
+
+    print(f"Unknown command: {cmd}. Run 'zc-agent --help'.", file=sys.stderr)
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

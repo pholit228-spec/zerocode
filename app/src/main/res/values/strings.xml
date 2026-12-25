@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">ZeroCode</string>
+    <string name="notif_channel_name">ZeroCode Background Runtime</string>
+    <string name="notif_channel_desc">Поддерживает работу Ubuntu Linux, OpenCode и AI-моделей в фоне</string>
+    <string name="action_stop">Остановить</string>
+    <string name="btn_web">UI</string>
+    <string name="btn_terminal">Терминал</string>
+    <string name="btn_install_opencode">Установить OpenCode</string>
+    <string name="btn_start_opencode">Запуск OpenCode</string>
+    <string name="btn_start_server">Запуск Server</string>
+    <string name="btn_setup_alpine">Ubuntu Setup</string>
+    <string name="btn_clear">Очистить</string>
+    <string name="cmd_hint">Команда в Ubuntu 24.04...</string>
+</resources>
