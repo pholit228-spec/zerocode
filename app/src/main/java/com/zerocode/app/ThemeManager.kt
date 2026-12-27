@@ -59,7 +59,7 @@ object ThemeManager {
 
     fun makePastelPalette(id: String, label: String, baseHue: Float, sat: Float, dark: Boolean): ThemePalette {
         val h = ((baseHue % 360f) + 360f) % 360f
-        val h2 = (h + 42f) % 360f
+        val h2 = h
         val s = sat.coerceIn(0.28f, 0.72f)
         return if (dark) {
             ThemePalette(

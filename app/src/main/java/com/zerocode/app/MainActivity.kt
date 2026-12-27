@@ -427,6 +427,7 @@ class MainActivity : AppCompatActivity() {
     private fun startPolling() {
         if (pollJob?.isActive == true) return
         var failStreak = 0
+        var lastAutoRestartMs = 0L
         pollJob = lifecycleScope.launch {
             while (isActive) {
                 val ok = ZeroCodeApiClient.health()
@@ -434,9 +435,11 @@ class MainActivity : AppCompatActivity() {
                     failStreak = 0
                 } else {
                     failStreak++
-                    if (failStreak == 3) {
+                    val now = System.currentTimeMillis()
+                    if (failStreak >= 4 && (now - lastAutoRestartMs) > 25_000L) {
                         val svc = service
                         if (svc != null && svc.isEnvironmentReady() && !svc.isBootstrapping) {
+                            lastAutoRestartMs = now
                             svc.restartServices()
                         }
                     }
@@ -2402,9 +2405,9 @@ class MainActivity : AppCompatActivity() {
         binding.btnReasoningChip.cornerRadius = chipRadius
         binding.btnSwapIp.cornerRadius = chipRadius
         binding.btnSessionsSheet.cornerRadius = chipRadius
-        binding.btnNewChat.cornerRadius = dp(if (expr) 20 else 12)
-        binding.btnSend.cornerRadius = dp(if (expr) 21 else 12)
-        binding.btnAttach.cornerRadius = dp(if (expr) 19 else 10)
+        binding.btnNewChat.cornerRadius = dp(if (expr) 19 else 11)
+        binding.btnSend.cornerRadius = dp(if (expr) 20 else 12)
+        binding.btnAttach.cornerRadius = dp(if (expr) 20 else 12)
 
         binding.composerBar.background = GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
@@ -2428,8 +2431,28 @@ class MainActivity : AppCompatActivity() {
         )
         binding.setupOctoShape.setGentleSpin(expr)
 
-        binding.btnCustomThemeColors.setTextColor(pal.text)
+        binding.statusPill.background = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = dp(999).toFloat()
+            setColor(pal.surfaceContainer)
+            setStroke(dp(1), Color.argb(if (pal.isDark) 55 else 24, Color.red(pal.primary), Color.green(pal.primary), Color.blue(pal.primary)))
+        }
+        binding.statusLabel.setTextColor(pal.text)
+
+        binding.btnSessionsSheet.backgroundTintList = primaryContTint
+        binding.btnSessionsSheet.setTextColor(pal.onPrimaryContainer)
+        binding.btnSwapIp.backgroundTintList = secondaryContTint
+        binding.btnSwapIp.setTextColor(pal.onSecondaryContainer)
+
+        binding.btnCustomThemeColors.backgroundTintList = ColorStateList.valueOf(Color.TRANSPARENT)
+        binding.btnCustomThemeColors.setTextColor(pal.primary)
         binding.btnCustomThemeColors.strokeColor = ColorStateList.valueOf(pal.primary)
+
+        binding.btnClearWallpaper.backgroundTintList = ColorStateList.valueOf(Color.TRANSPARENT)
+        binding.btnClearWallpaper.setTextColor(pal.text)
+        binding.btnClearWallpaper.strokeColor = ColorStateList.valueOf(pal.textSecondary)
+
+        applyThemeRecursively(binding.rootFrame, pal, expr)
 
         if (ThemeManager.hasWallpaper(this) || pal.isDark) {
             binding.topTitle.setTextColor(Color.WHITE)
@@ -2439,8 +2462,130 @@ class MainActivity : AppCompatActivity() {
             binding.topTitle.setShadowLayer(0f, 0f, 0f, Color.TRANSPARENT)
         }
         window.statusBarColor = pal.bg
+        window.navigationBarColor = navBg
+        androidx.core.view.WindowInsetsControllerCompat(window, window.decorView).apply {
+            isAppearanceLightStatusBars = !pal.isDark
+            isAppearanceLightNavigationBars = !pal.isDark
+        }
         renderThemePresets()
         renderMessages()
+    }
+
+    private val themedCardViews = java.util.Collections.newSetFromMap(java.util.WeakHashMap<View, Boolean>())
+    private val themedPillViews = java.util.Collections.newSetFromMap(java.util.WeakHashMap<View, Boolean>())
+
+    private fun isCardDrawable(v: View): Boolean {
+        if (themedCardViews.contains(v)) return true
+        val bg = v.background as? GradientDrawable ?: return false
+        val cardCs = ContextCompat.getDrawable(this, R.drawable.bg_card)?.constantState
+        if (cardCs != null && bg.constantState == cardCs) return true
+        val r = bg.cornerRadius
+        if (r >= dp(20).toFloat() && r <= dp(28).toFloat() && v !is MaterialButton && v !is android.widget.EditText) {
+            return true
+        }
+        return false
+    }
+
+    private fun isPillDrawable(v: View): Boolean {
+        if (themedPillViews.contains(v)) return true
+        val bg = v.background as? GradientDrawable ?: return false
+        val pillCs = ContextCompat.getDrawable(this, R.drawable.bg_pill)?.constantState
+        if (pillCs != null && bg.constantState == pillCs) return true
+        return false
+    }
+
+    private fun applyThemeRecursively(view: View, pal: ThemePalette, expr: Boolean) {
+        if (view === binding.chatList || view === binding.themePresetsRow || view === binding.bottomNav) return
+        if (view === binding.themeWallpaper || view === binding.themeWallpaperDim) return
+        if (view === binding.composerBar || view === binding.mascotBar || view === binding.statusPill) {
+            if (view is ViewGroup) {
+                for (i in 0 until view.childCount) {
+                    applyThemeRecursively(view.getChildAt(i), pal, expr)
+                }
+            }
+            return
+        }
+
+        val hasWallpaper = ThemeManager.hasWallpaper(this)
+        if (view !is MaterialButton && view !is android.widget.EditText && view !is androidx.appcompat.widget.SwitchCompat) {
+            if (isCardDrawable(view)) {
+                themedCardViews.add(view)
+                val fill = if (hasWallpaper) {
+                    Color.argb(if (pal.isDark) 236 else 242, Color.red(pal.surface), Color.green(pal.surface), Color.blue(pal.surface))
+                } else {
+                    pal.surface
+                }
+                view.background = GradientDrawable().apply {
+                    shape = GradientDrawable.RECTANGLE
+                    cornerRadius = dp(if (expr) 24 else 14).toFloat()
+                    setColor(fill)
+                    setStroke(
+                        dp(1),
+                        Color.argb(if (pal.isDark) 46 else 24, Color.red(pal.primary), Color.green(pal.primary), Color.blue(pal.primary)),
+                    )
+                }
+            } else if (isPillDrawable(view)) {
+                themedPillViews.add(view)
+                view.background = GradientDrawable().apply {
+                    shape = GradientDrawable.RECTANGLE
+                    cornerRadius = dp(999).toFloat()
+                    setColor(pal.surfaceContainer)
+                }
+            }
+        }
+
+        val skipBtn = view === binding.btnSend || view === binding.btnAttach ||
+            view === binding.btnStyleExpressive || view === binding.btnStyleMaterialYou ||
+            view === binding.btnCustomThemeColors || view === binding.btnClearWallpaper ||
+            view === binding.btnModelChip || view === binding.btnReasoningChip ||
+            view === binding.btnSwapIp || view === binding.btnSessionsSheet ||
+            view === binding.btnNewChat || view === binding.btnPickWallpaper ||
+            view === binding.btnAddContext || view === binding.btnImportSkill
+
+        if (view is MaterialButton && !skipBtn) {
+            if (view.strokeWidth > 0) {
+                view.backgroundTintList = ColorStateList.valueOf(Color.TRANSPARENT)
+                view.strokeColor = ColorStateList.valueOf(pal.primary)
+                view.setTextColor(pal.primary)
+                view.iconTint = ColorStateList.valueOf(pal.primary)
+            } else {
+                view.backgroundTintList = ColorStateList.valueOf(pal.primaryContainer)
+                view.setTextColor(pal.onPrimaryContainer)
+                view.iconTint = ColorStateList.valueOf(pal.onPrimaryContainer)
+            }
+            return
+        }
+
+        if (view is androidx.appcompat.widget.SwitchCompat) {
+            view.setTextColor(pal.text)
+            view.thumbTintList = ColorStateList(
+                arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
+                intArrayOf(pal.onPrimary, pal.textSecondary),
+            )
+            view.trackTintList = ColorStateList(
+                arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
+                intArrayOf(pal.primary, pal.surfaceContainer),
+            )
+            return
+        }
+
+        if (view is android.widget.EditText) {
+            view.setTextColor(pal.text)
+            view.setHintTextColor(pal.textSecondary)
+            return
+        }
+
+        if (view is TextView && view !== binding.topTitle && view !== binding.statusLabel && view !== binding.mascotBarSub && !skipBtn) {
+            val sp = view.textSize / resources.displayMetrics.scaledDensity
+            val isPrimary = sp >= 13.5f || (view.typeface?.isBold == true)
+            view.setTextColor(if (isPrimary) pal.text else pal.textSecondary)
+        }
+
+        if (view is ViewGroup) {
+            for (i in 0 until view.childCount) {
+                applyThemeRecursively(view.getChildAt(i), pal, expr)
+            }
+        }
     }
 
     private fun openBatteryOptimizationSettings() {

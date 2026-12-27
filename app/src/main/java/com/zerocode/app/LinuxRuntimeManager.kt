@@ -661,7 +661,7 @@ class LinuxRuntimeManager(
             )
             onLog("[tor] Starting Tor SOCKS5 (127.0.0.1:$TOR_SOCKS_PORT) & ControlPort ($TOR_CONTROL_PORT)...")
             val cmd =
-                "pkill -x tor >/dev/null 2>&1 || true; " +
+                "(command -v pkill >/dev/null 2>&1 && pkill -x tor >/dev/null 2>&1 || true); " +
                     "mkdir -p /root/.tor/data && chmod 700 /root/.tor /root/.tor/data; " +
                     "if [ -x /usr/bin/tor ]; then exec /usr/bin/tor -f /root/.tor/torrc --ignore-missing-torrc </dev/null; " +
                     "else exec /usr/sbin/tor -f /root/.tor/torrc --ignore-missing-torrc </dev/null; fi"
@@ -755,7 +755,7 @@ class LinuxRuntimeManager(
         } else ""
         try {
             val proc = buildShellProcessBuilder(
-                "pkill -f 'opencode serve' >/dev/null 2>&1 || true; sleep 0.3; " +
+                "(command -v pkill >/dev/null 2>&1 && pkill -f '[o]pencode serve' >/dev/null 2>&1 || true); sleep 0.3; " +
                     "${proxyPrefix}exec opencode serve --hostname 127.0.0.1 --port $OPENCODE_PORT"
             ).start()
             opencodeProcess = proc
@@ -775,7 +775,7 @@ class LinuxRuntimeManager(
         onStatus("Запуск server.py...", false)
         onLog("[server] Starting ZeroCode server.py on 127.0.0.1:$ZEROCODE_PORT...")
         val cmd = if (getProotBinary() != null && isRootfsInstalled()) {
-            "pkill -f 'server.py' >/dev/null 2>&1 || true; sleep 0.3; exec python3 /root/zerocode/server.py"
+            "(command -v pkill >/dev/null 2>&1 && pkill -f '[s]erver\\.py' >/dev/null 2>&1 || true); sleep 0.3; exec python3 /root/zerocode/server.py"
         } else {
             "python3 ${File(fallbackZerocodeDir, "server.py").absolutePath}"
         }
