@@ -427,24 +427,30 @@ class MainActivity : AppCompatActivity() {
     private fun startPolling() {
         if (pollJob?.isActive == true) return
         var failStreak = 0
-        var lastAutoRestartMs = 0L
+        var lastLoggedDetail = ""
         pollJob = lifecycleScope.launch {
             while (isActive) {
-                val ok = ZeroCodeApiClient.health()
+                val hs = ZeroCodeApiClient.healthStatus()
+                val ok = hs.ok
                 if (ok) {
                     failStreak = 0
+                    lastLoggedDetail = ""
                 } else {
                     failStreak++
-                    val now = System.currentTimeMillis()
-                    if (failStreak >= 4 && (now - lastAutoRestartMs) > 25_000L) {
-                        val svc = service
-                        if (svc != null && svc.isEnvironmentReady() && !svc.isBootstrapping) {
-                            lastAutoRestartMs = now
-                            svc.restartServices()
+                    val svc = service
+                    if (hs.detail != lastLoggedDetail && svc != null) {
+                        lastLoggedDetail = hs.detail
+                        svc.appendLog("[health] ${hs.detail} (server=${svc.runtime.isServerRunning}, opencode=${svc.runtime.isOpencodeRunning})")
+                    }
+                    if (svc != null && svc.isEnvironmentReady() && !svc.isBootstrapping) {
+                        if (!svc.runtime.isServerRunning || !svc.runtime.isOpencodeRunning) {
+                            if (failStreak >= 2) {
+                                svc.startServicesSilently()
+                            }
                         }
                     }
                 }
-                updateStatusPill(if (ok) "Готов" else "Подключение...", ok)
+                updateStatusPill(if (ok) "Готов" else hs.detail, ok)
                 if (ok && models.isEmpty()) {
                     models = ZeroCodeApiClient.listModels()
                     if (selectedModelId == null && models.isNotEmpty()) {

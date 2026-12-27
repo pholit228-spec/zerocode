@@ -17,6 +17,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.io.File
 
 class ZeroCodeService : Service() {
@@ -34,6 +36,8 @@ class ZeroCodeService : Service() {
 
     @Volatile
     var isBootstrapping: Boolean = false
+
+    private val servicesMutex = Mutex()
 
     @Volatile
     var lastStatusText: String = "Запуск..."
@@ -180,32 +184,36 @@ class ZeroCodeService : Service() {
 
     fun startServicesSilently() {
         serviceScope.launch {
-            runtime.extractBundledAssets()
-            val torOn = isTorEnabled()
-            if (torOn && runtime.isTorInstalled() && !runtime.isTorRunning) {
-                runtime.startTor()
-            }
-            if (isOpencodeInstalled() && !runtime.isOpencodeRunning) {
-                runtime.startOpencode(useTor = torOn)
-            }
-            if (!runtime.isServerRunning) {
-                runtime.startZeroCodeServer()
+            servicesMutex.withLock {
+                runtime.extractBundledAssets()
+                val torOn = isTorEnabled()
+                if (torOn && runtime.isTorInstalled() && !runtime.isTorRunning) {
+                    runtime.startTor()
+                }
+                if (isOpencodeInstalled() && !runtime.isOpencodeRunning) {
+                    runtime.startOpencode(useTor = torOn)
+                }
+                if (!runtime.isServerRunning) {
+                    runtime.startZeroCodeServer()
+                }
             }
         }
     }
 
     fun restartServices() {
         serviceScope.launch {
-            runtime.stopAll()
-            runtime.extractBundledAssets()
-            val torOn = isTorEnabled()
-            if (torOn && runtime.isTorInstalled()) {
-                runtime.startTor()
+            servicesMutex.withLock {
+                runtime.stopAll()
+                runtime.extractBundledAssets()
+                val torOn = isTorEnabled()
+                if (torOn && runtime.isTorInstalled()) {
+                    runtime.startTor()
+                }
+                if (isOpencodeInstalled()) {
+                    runtime.startOpencode(useTor = torOn)
+                }
+                runtime.startZeroCodeServer()
             }
-            if (isOpencodeInstalled()) {
-                runtime.startOpencode(useTor = torOn)
-            }
-            runtime.startZeroCodeServer()
         }
     }
 

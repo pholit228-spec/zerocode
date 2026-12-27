@@ -76,10 +76,20 @@ object ZeroCodeApiClient {
         }
     }
 
-    suspend fun health(): Boolean = withContext(Dispatchers.IO) {
+    data class HealthStatus(val ok: Boolean, val detail: String)
+
+    suspend fun healthStatus(): HealthStatus = withContext(Dispatchers.IO) {
         val res = requestJson("GET", "/api/health", timeoutMs = 4_000)
-        res?.optBoolean("ok", false) == true
+            ?: return@withContext HealthStatus(false, "Нет server.py")
+        if (res.optBoolean("ok", false)) {
+            return@withContext HealthStatus(true, "Готов")
+        }
+        val st = res.optInt("status", 0)
+        val detail = if (st > 0) "OpenCode $st..." else "Запуск OpenCode..."
+        HealthStatus(false, detail)
     }
+
+    suspend fun health(): Boolean = healthStatus().ok
 
     suspend fun listModels(): List<ModelOption> = withContext(Dispatchers.IO) {
         val res = requestJson("GET", "/api/models", timeoutMs = 15_000) ?: return@withContext emptyList()
