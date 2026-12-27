@@ -1,0 +1,1061 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/rootFrame"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/m3_bg">
+
+    <!-- THEME WALLPAPER LAYER -->
+    <ImageView
+        android:id="@+id/themeWallpaper"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:contentDescription="Обои темы"
+        android:scaleType="centerCrop"
+        android:visibility="gone" />
+
+    <View
+        android:id="@+id/themeWallpaperDim"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:visibility="gone" />
+
+    <!-- MAIN NATIVE M3 EXPRESSIVE APP -->
+    <LinearLayout
+        android:id="@+id/mainContainer"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:orientation="vertical"
+        android:visibility="visible">
+
+        <!-- Expressive Top Bar -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="56dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingStart="18dp"
+            android:paddingEnd="14dp">
+
+            <TextView
+                android:id="@+id/topTitle"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="ZeroCode"
+                android:textColor="@color/m3_text"
+                android:textSize="21sp"
+                android:textStyle="bold" />
+
+            <LinearLayout
+                android:id="@+id/statusPill"
+                android:layout_width="wrap_content"
+                android:layout_height="26dp"
+                android:layout_marginStart="10dp"
+                android:background="@drawable/bg_pill"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingStart="10dp"
+                android:paddingEnd="10dp">
+
+                <View
+                    android:id="@+id/statusDot"
+                    android:layout_width="8dp"
+                    android:layout_height="8dp"
+                    android:background="@drawable/bg_status_dot" />
+
+                <TextView
+                    android:id="@+id/statusLabel"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="6dp"
+                    android:text="Запуск..."
+                    android:textColor="@color/m3_text_secondary"
+                    android:textSize="11.5sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+
+            <View
+                android:layout_width="0dp"
+                android:layout_height="1dp"
+                android:layout_weight="1" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnSessionsSheet"
+                style="@style/Widget.Material3.Button.TonalButton"
+                android:layout_width="wrap_content"
+                android:layout_height="36dp"
+                android:layout_marginEnd="8dp"
+                android:insetTop="0dp"
+                android:insetBottom="0dp"
+                android:paddingStart="12dp"
+                android:paddingEnd="12dp"
+                android:text="Чаты"
+                android:textColor="@color/m3_on_secondary_container"
+                android:textSize="12sp"
+                app:backgroundTint="@color/m3_secondary_container"
+                app:cornerRadius="18dp" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnNewChat"
+                style="@style/Widget.Material3.Button.IconButton.Filled.Tonal"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:contentDescription="Новый чат"
+                app:backgroundTint="@color/m3_primary_container"
+                app:cornerRadius="20dp"
+                app:icon="@drawable/ic_plus"
+                app:iconSize="20dp"
+                app:iconTint="@color/m3_on_primary_container" />
+        </LinearLayout>
+
+        <!-- TAB CONTENT CONTAINER -->
+        <FrameLayout
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1">
+
+            <!-- 1. CHAT TAB -->
+            <LinearLayout
+                android:id="@+id/viewChat"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:orientation="vertical"
+                android:visibility="visible">
+
+                <!-- Model & Reasoning Pill Row -->
+                <HorizontalScrollView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:clipToPadding="false"
+                    android:paddingStart="16dp"
+                    android:paddingEnd="16dp"
+                    android:paddingBottom="8dp"
+                    android:scrollbars="none">
+
+                    <LinearLayout
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:orientation="horizontal">
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btnModelChip"
+                            style="@style/Widget.Material3.Button.TonalButton"
+                            android:layout_width="wrap_content"
+                            android:layout_height="36dp"
+                            android:layout_marginEnd="8dp"
+                            android:ellipsize="end"
+                            android:insetTop="0dp"
+                            android:insetBottom="0dp"
+                            android:maxLines="1"
+                            android:paddingStart="14dp"
+                            android:paddingEnd="14dp"
+                            android:text="Выбор модели"
+                            android:textColor="@color/m3_on_primary_container"
+                            android:textSize="12.5sp"
+                            app:backgroundTint="@color/m3_primary_container"
+                            app:cornerRadius="18dp" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btnSwapIp"
+                            style="@style/Widget.Material3.Button.TonalButton"
+                            android:layout_width="wrap_content"
+                            android:layout_height="36dp"
+                            android:layout_marginEnd="8dp"
+                            android:insetTop="0dp"
+                            android:insetBottom="0dp"
+                            android:maxLines="1"
+                            android:paddingStart="12dp"
+                            android:paddingEnd="12dp"
+                            android:text="Swap IP"
+                            android:textColor="@color/m3_on_tertiary_container"
+                            android:textSize="12.5sp"
+                            android:visibility="gone"
+                            app:backgroundTint="@color/m3_tertiary_container"
+                            app:cornerRadius="18dp"
+                            app:icon="@drawable/ic_refresh"
+                            app:iconPadding="4dp"
+                            app:iconSize="15dp"
+                            app:iconTint="@color/m3_on_tertiary_container" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btnReasoningChip"
+                            style="@style/Widget.Material3.Button.TonalButton"
+                            android:layout_width="wrap_content"
+                            android:layout_height="36dp"
+                            android:insetTop="0dp"
+                            android:insetBottom="0dp"
+                            android:paddingStart="14dp"
+                            android:paddingEnd="14dp"
+                            android:text="Рассуждение: medium"
+                            android:textColor="@color/m3_on_secondary_container"
+                            android:textSize="12.5sp"
+                            app:backgroundTint="@color/m3_secondary_container"
+                            app:cornerRadius="18dp" />
+                    </LinearLayout>
+                </HorizontalScrollView>
+
+                <!-- ZerOctopus Animated Status Strip -->
+                <LinearLayout
+                    android:id="@+id/mascotBar"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="14dp"
+                    android:layout_marginEnd="14dp"
+                    android:layout_marginBottom="6dp"
+                    android:background="@drawable/bg_card"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingStart="10dp"
+                    android:paddingTop="6dp"
+                    android:paddingEnd="14dp"
+                    android:paddingBottom="6dp"
+                    android:visibility="gone">
+
+                    <FrameLayout
+                        android:layout_width="58dp"
+                        android:layout_height="58dp">
+
+                        <com.zerocode.app.MaterialShapeView
+                            android:id="@+id/mascotShape"
+                            android:layout_width="match_parent"
+                            android:layout_height="match_parent" />
+
+                        <com.zerocode.app.PixelImageView
+                            android:id="@+id/mascotBarImage"
+                            android:layout_width="46dp"
+                            android:layout_height="46dp"
+                            android:layout_gravity="center"
+                            android:contentDescription="ZerOctopus"
+                            android:scaleType="fitCenter"
+                            android:src="@drawable/anim_octo_thinking" />
+                    </FrameLayout>
+
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="10dp"
+                        android:layout_weight="1"
+                        android:orientation="vertical">
+
+                        <TextView
+                            android:id="@+id/mascotBarTitle"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="Thinking.."
+                            android:textColor="@color/m3_primary"
+                            android:textSize="13.5sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:id="@+id/mascotBarSub"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="ZerOctopus обдумывает задачу"
+                            android:textColor="@color/m3_text_secondary"
+                            android:textSize="11.5sp" />
+                    </LinearLayout>
+                </LinearLayout>
+
+                <!-- Messages Scroll Area -->
+                <ScrollView
+                    android:id="@+id/chatScroll"
+                    android:layout_width="match_parent"
+                    android:layout_height="0dp"
+                    android:layout_weight="1"
+                    android:clipToPadding="false"
+                    android:paddingStart="14dp"
+                    android:paddingTop="4dp"
+                    android:paddingEnd="14dp"
+                    android:paddingBottom="12dp">
+
+                    <LinearLayout
+                        android:id="@+id/chatList"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical" />
+                </ScrollView>
+
+                <!-- Pending User Attachments Strip -->
+                <HorizontalScrollView
+                    android:id="@+id/attachmentBar"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:clipToPadding="false"
+                    android:paddingStart="14dp"
+                    android:paddingEnd="14dp"
+                    android:paddingBottom="6dp"
+                    android:scrollbars="none"
+                    android:visibility="gone">
+
+                    <LinearLayout
+                        android:id="@+id/attachmentChips"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:orientation="horizontal" />
+                </HorizontalScrollView>
+
+                <!-- Floating Pastel Composer Bar -->
+                <LinearLayout
+                    android:id="@+id/composerBar"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="12dp"
+                    android:layout_marginEnd="12dp"
+                    android:layout_marginBottom="10dp"
+                    android:background="@drawable/bg_composer"
+                    android:gravity="bottom"
+                    android:orientation="horizontal"
+                    android:paddingStart="6dp"
+                    android:paddingTop="6dp"
+                    android:paddingEnd="6dp"
+                    android:paddingBottom="6dp">
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnAttach"
+                        style="@style/Widget.Material3.Button.IconButton.Filled.Tonal"
+                        android:layout_width="38dp"
+                        android:layout_height="38dp"
+                        android:layout_marginEnd="6dp"
+                        android:layout_marginBottom="2dp"
+                        android:contentDescription="Прикрепить файл или фото"
+                        app:backgroundTint="@color/m3_surface_container"
+                        app:cornerRadius="19dp"
+                        app:icon="@drawable/ic_plus"
+                        app:iconSize="18dp"
+                        app:iconTint="@color/m3_text_secondary" />
+
+                    <EditText
+                        android:id="@+id/chatInput"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:background="@android:color/transparent"
+                        android:hint="@string/msg_hint"
+                        android:inputType="textMultiLine|textCapSentences"
+                        android:maxLines="4"
+                        android:minHeight="40dp"
+                        android:paddingTop="8dp"
+                        android:paddingEnd="8dp"
+                        android:paddingBottom="8dp"
+                        android:textColor="@color/m3_text"
+                        android:textColorHint="@color/m3_text_muted"
+                        android:textSize="14.5sp" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnSend"
+                        style="@style/Widget.Material3.Button.IconButton.Filled"
+                        android:layout_width="42dp"
+                        android:layout_height="42dp"
+                        android:contentDescription="Отправить"
+                        app:backgroundTint="@color/m3_primary"
+                        app:cornerRadius="21dp"
+                        app:icon="@drawable/ic_arrow_up"
+                        app:iconSize="20dp"
+                        app:iconTint="@color/m3_on_primary" />
+                </LinearLayout>
+            </LinearLayout>
+
+            <!-- 2. AGENTS TAB -->
+            <ScrollView
+                android:id="@+id/viewAgents"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:clipToPadding="false"
+                android:padding="16dp"
+                android:visibility="gone">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical">
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnCreateAgent"
+                        style="@style/Widget.Material3.Button.TonalButton"
+                        android:layout_width="match_parent"
+                        android:layout_height="48dp"
+                        android:layout_marginBottom="14dp"
+                        android:text="Создать агента"
+                        android:textColor="@color/m3_on_primary_container"
+                        app:backgroundTint="@color/m3_primary_container"
+                        app:cornerRadius="24dp"
+                        app:icon="@drawable/ic_plus"
+                        app:iconTint="@color/m3_on_primary_container" />
+
+                    <LinearLayout
+                        android:id="@+id/agentsList"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical" />
+                </LinearLayout>
+            </ScrollView>
+
+            <!-- 3. TRADEPLACE TAB -->
+            <ScrollView
+                android:id="@+id/viewTradeplace"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:clipToPadding="false"
+                android:padding="16dp"
+                android:visibility="gone">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical">
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnAddContext"
+                        style="@style/Widget.Material3.Button.TonalButton"
+                        android:layout_width="match_parent"
+                        android:layout_height="48dp"
+                        android:layout_marginBottom="14dp"
+                        android:text="Добавить запись в Tradeplace"
+                        android:textColor="@color/m3_on_primary_container"
+                        app:backgroundTint="@color/m3_primary_container"
+                        app:cornerRadius="24dp"
+                        app:icon="@drawable/ic_plus"
+                        app:iconTint="@color/m3_on_primary_container" />
+
+                    <LinearLayout
+                        android:id="@+id/tradeplaceList"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical" />
+                </LinearLayout>
+            </ScrollView>
+
+            <!-- 4. MORE / SESSIONS / HIDDEN TERMINAL TAB -->
+            <ScrollView
+                android:id="@+id/viewMore"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:clipToPadding="false"
+                android:padding="16dp"
+                android:visibility="gone">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical">
+
+                    <!-- Customization & Auto-theme Card -->
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginBottom="14dp"
+                        android:background="@drawable/bg_card"
+                        android:orientation="vertical"
+                        android:padding="16dp">
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginBottom="10dp"
+                            android:text="Кастомизация и тема"
+                            android:textColor="@color/m3_text"
+                            android:textSize="15sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginBottom="6dp"
+                            android:text="Цветовая тема"
+                            android:textColor="@color/m3_text_secondary"
+                            android:textSize="12.5sp" />
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginBottom="6dp"
+                            android:text="Стиль интерфейса"
+                            android:textColor="@color/m3_text_secondary"
+                            android:textSize="12.5sp" />
+
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginBottom="10dp"
+                            android:orientation="horizontal">
+
+                            <com.google.android.material.button.MaterialButton
+                                android:id="@+id/btnStyleExpressive"
+                                style="@style/Widget.Material3.Button.TonalButton"
+                                android:layout_width="0dp"
+                                android:layout_height="38dp"
+                                android:layout_marginEnd="6dp"
+                                android:layout_weight="1"
+                                android:insetTop="0dp"
+                                android:insetBottom="0dp"
+                                android:text="M3 Expressive"
+                                android:textSize="12sp"
+                                app:cornerRadius="19dp" />
+
+                            <com.google.android.material.button.MaterialButton
+                                android:id="@+id/btnStyleMaterialYou"
+                                style="@style/Widget.Material3.Button.TonalButton"
+                                android:layout_width="0dp"
+                                android:layout_height="38dp"
+                                android:layout_marginStart="6dp"
+                                android:layout_weight="1"
+                                android:insetTop="0dp"
+                                android:insetBottom="0dp"
+                                android:text="Material You"
+                                android:textSize="12sp"
+                                app:cornerRadius="19dp" />
+                        </LinearLayout>
+
+                        <com.google.android.material.materialswitch.MaterialSwitch
+                            android:id="@+id/switchDarkTheme"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginBottom="8dp"
+                            android:checked="false"
+                            android:text="Тёмная тема"
+                            android:textColor="@color/m3_text"
+                            android:textSize="14sp" />
+
+                        <HorizontalScrollView
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginBottom="12dp"
+                            android:scrollbars="none">
+
+                            <LinearLayout
+                                android:id="@+id/themePresetsRow"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:orientation="horizontal" />
+                        </HorizontalScrollView>
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btnCustomThemeColors"
+                            style="@style/Widget.Material3.Button.OutlinedButton"
+                            android:layout_width="match_parent"
+                            android:layout_height="42dp"
+                            android:layout_marginBottom="10dp"
+                            android:text="Свои цвета (HEX)"
+                            android:textColor="@color/m3_text"
+                            app:cornerRadius="21dp"
+                            app:strokeColor="@color/m3_outline" />
+
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginBottom="10dp"
+                            android:orientation="horizontal">
+
+                            <com.google.android.material.button.MaterialButton
+                                android:id="@+id/btnPickWallpaper"
+                                style="@style/Widget.Material3.Button.TonalButton"
+                                android:layout_width="0dp"
+                                android:layout_height="42dp"
+                                android:layout_marginEnd="8dp"
+                                android:layout_weight="1"
+                                android:text="Выбрать обои"
+                                android:textColor="@color/m3_on_primary_container"
+                                app:backgroundTint="@color/m3_primary_container"
+                                app:cornerRadius="21dp" />
+
+                            <com.google.android.material.button.MaterialButton
+                                android:id="@+id/btnClearWallpaper"
+                                style="@style/Widget.Material3.Button.OutlinedButton"
+                                android:layout_width="wrap_content"
+                                android:layout_height="42dp"
+                                android:text="Убрать"
+                                android:textColor="@color/m3_text_secondary"
+                                app:cornerRadius="21dp"
+                                app:strokeColor="@color/m3_outline" />
+                        </LinearLayout>
+
+                        <com.google.android.material.materialswitch.MaterialSwitch
+                            android:id="@+id/switchAutoTheme"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:checked="false"
+                            android:text="Авто-тема по обоям"
+                            android:textColor="@color/m3_text"
+                            android:textSize="14sp" />
+
+                        <TextView
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginBottom="10dp"
+                            android:text="Подбирает акцентные цвета с выбранной картинки и автоматически собирает подходящую палитру."
+                            android:textColor="@color/m3_text_muted"
+                            android:textSize="11.5sp" />
+
+                        <TextView
+                            android:id="@+id/labelBlur"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="Размытие обоев: 0"
+                            android:textColor="@color/m3_text_secondary"
+                            android:textSize="12.5sp" />
+
+                        <com.google.android.material.slider.Slider
+                            android:id="@+id/sliderBlur"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:stepSize="1"
+                            android:value="0"
+                            android:valueFrom="0"
+                            android:valueTo="25" />
+
+                        <TextView
+                            android:id="@+id/labelDim"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="Затемнение обоев: 25%"
+                            android:textColor="@color/m3_text_secondary"
+                            android:textSize="12.5sp" />
+
+                        <com.google.android.material.slider.Slider
+                            android:id="@+id/sliderDim"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:stepSize="1"
+                            android:value="25"
+                            android:valueFrom="0"
+                            android:valueTo="80" />
+                    </LinearLayout>
+
+                    <!-- Quick Controls Card -->
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginBottom="14dp"
+                        android:background="@drawable/bg_card"
+                        android:orientation="vertical"
+                        android:padding="16dp">
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginBottom="10dp"
+                            android:text="Система и фон"
+                            android:textColor="@color/m3_text"
+                            android:textSize="15sp"
+                            android:textStyle="bold" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btnBatterySettings"
+                            style="@style/Widget.Material3.Button.TonalButton"
+                            android:layout_width="match_parent"
+                            android:layout_height="44dp"
+                            android:layout_marginBottom="8dp"
+                            android:text="Отключить оптимизацию батареи"
+                            android:textColor="@color/m3_on_tertiary_container"
+                            app:backgroundTint="@color/m3_tertiary_container"
+                            app:cornerRadius="22dp" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btnRestartServices"
+                            style="@style/Widget.Material3.Button.TonalButton"
+                            android:layout_width="match_parent"
+                            android:layout_height="44dp"
+                            android:layout_marginBottom="8dp"
+                            android:text="Перезапустить сервисы"
+                            android:textColor="@color/m3_on_secondary_container"
+                            app:backgroundTint="@color/m3_secondary_container"
+                            app:cornerRadius="22dp" />
+
+                        <com.google.android.material.materialswitch.MaterialSwitch
+                            android:id="@+id/switchTor"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="4dp"
+                            android:layout_marginBottom="2dp"
+                            android:checked="false"
+                            android:text="Прокси Tor (Swap IP)"
+                            android:textColor="@color/m3_text"
+                            android:textSize="14sp" />
+
+                        <TextView
+                            android:id="@+id/torStatusText"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginBottom="10dp"
+                            android:text="Выключено. При включении трафик OpenCode пойдёт через Tor, а рядом с выбором модели появится кнопка Swap IP."
+                            android:textColor="@color/m3_text_muted"
+                            android:textSize="11.5sp" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btnToggleHiddenTerm"
+                            style="@style/Widget.Material3.Button.OutlinedButton"
+                            android:layout_width="match_parent"
+                            android:layout_height="44dp"
+                            android:text="Показать терминал и логи"
+                            android:textColor="@color/m3_text_secondary"
+                            app:cornerRadius="22dp"
+                            app:strokeColor="@color/m3_outline" />
+                    </LinearLayout>
+
+                    <!-- Hidden Terminal Card -->
+                    <LinearLayout
+                        android:id="@+id/hiddenTermCard"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginBottom="14dp"
+                        android:background="@color/m3_code_bg"
+                        android:orientation="vertical"
+                        android:padding="12dp"
+                        android:visibility="gone">
+
+                        <TextView
+                            android:id="@+id/hiddenTermOutput"
+                            android:layout_width="match_parent"
+                            android:layout_height="220dp"
+                            android:fontFamily="monospace"
+                            android:scrollbars="vertical"
+                            android:textColor="@color/m3_code_text"
+                            android:textIsSelectable="true"
+                            android:textSize="11sp" />
+
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="8dp"
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal">
+
+                            <EditText
+                                android:id="@+id/hiddenCmdInput"
+                                android:layout_width="0dp"
+                                android:layout_height="38dp"
+                                android:layout_weight="1"
+                                android:background="@android:color/transparent"
+                                android:fontFamily="monospace"
+                                android:hint="@string/cmd_hint"
+                                android:imeOptions="actionSend"
+                                android:inputType="textNoSuggestions"
+                                android:singleLine="true"
+                                android:textColor="@color/m3_code_text"
+                                android:textColorHint="#9A91AC"
+                                android:textSize="12.5sp" />
+
+                            <com.google.android.material.button.MaterialButton
+                                android:id="@+id/btnRunHiddenCmd"
+                                style="@style/Widget.Material3.Button.TonalButton"
+                                android:layout_width="wrap_content"
+                                android:layout_height="34dp"
+                                android:insetTop="0dp"
+                                android:insetBottom="0dp"
+                                android:text="Run"
+                                android:textSize="12sp"
+                                app:backgroundTint="@color/m3_primary"
+                                app:cornerRadius="17dp"
+                                android:textColor="@color/m3_on_primary" />
+                        </LinearLayout>
+                    </LinearLayout>
+
+                    <!-- Custom API Models Card -->
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginBottom="14dp"
+                        android:background="@drawable/bg_card"
+                        android:orientation="vertical"
+                        android:padding="16dp">
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginBottom="10dp"
+                            android:text="Модели через API"
+                            android:textColor="@color/m3_text"
+                            android:textSize="15sp"
+                            android:textStyle="bold" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btnAddApiModel"
+                            style="@style/Widget.Material3.Button.TonalButton"
+                            android:layout_width="match_parent"
+                            android:layout_height="44dp"
+                            android:layout_marginBottom="10dp"
+                            android:text="Добавить API-модель"
+                            android:textColor="@color/m3_on_primary_container"
+                            app:backgroundTint="@color/m3_primary_container"
+                            app:cornerRadius="22dp"
+                            app:icon="@drawable/ic_plus"
+                            app:iconTint="@color/m3_on_primary_container" />
+
+                        <LinearLayout
+                            android:id="@+id/apiModelsList"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:orientation="vertical" />
+                    </LinearLayout>
+
+                    <!-- MCP Servers Card -->
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginBottom="14dp"
+                        android:background="@drawable/bg_card"
+                        android:orientation="vertical"
+                        android:padding="16dp">
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginBottom="10dp"
+                            android:text="MCP-серверы"
+                            android:textColor="@color/m3_text"
+                            android:textSize="15sp"
+                            android:textStyle="bold" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btnAddMcp"
+                            style="@style/Widget.Material3.Button.TonalButton"
+                            android:layout_width="match_parent"
+                            android:layout_height="44dp"
+                            android:layout_marginBottom="10dp"
+                            android:text="Добавить MCP-сервер"
+                            android:textColor="@color/m3_on_secondary_container"
+                            app:backgroundTint="@color/m3_secondary_container"
+                            app:cornerRadius="22dp"
+                            app:icon="@drawable/ic_plus"
+                            app:iconTint="@color/m3_on_secondary_container" />
+
+                        <LinearLayout
+                            android:id="@+id/mcpList"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:orientation="vertical" />
+                    </LinearLayout>
+
+                    <!-- Global System Prompts Card -->
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginBottom="14dp"
+                        android:background="@drawable/bg_card"
+                        android:orientation="vertical"
+                        android:padding="16dp">
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginBottom="10dp"
+                            android:text="Системные промпты"
+                            android:textColor="@color/m3_text"
+                            android:textSize="15sp"
+                            android:textStyle="bold" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btnAddPrompt"
+                            style="@style/Widget.Material3.Button.TonalButton"
+                            android:layout_width="match_parent"
+                            android:layout_height="44dp"
+                            android:layout_marginBottom="10dp"
+                            android:text="Добавить промпт"
+                            android:textColor="@color/m3_on_tertiary_container"
+                            app:backgroundTint="@color/m3_tertiary_container"
+                            app:cornerRadius="22dp"
+                            app:icon="@drawable/ic_plus"
+                            app:iconTint="@color/m3_on_tertiary_container" />
+
+                        <LinearLayout
+                            android:id="@+id/promptsList"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:orientation="vertical" />
+                    </LinearLayout>
+
+                    <!-- File-based Skills & Auto-skill Card -->
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginBottom="14dp"
+                        android:background="@drawable/bg_card"
+                        android:orientation="vertical"
+                        android:padding="16dp">
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginBottom="6dp"
+                            android:text="Skills (файлы SKILL.md)"
+                            android:textColor="@color/m3_text"
+                            android:textSize="15sp"
+                            android:textStyle="bold" />
+
+                        <com.google.android.material.materialswitch.MaterialSwitch
+                            android:id="@+id/switchAutoSkill"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:checked="false"
+                            android:text="Auto-skill"
+                            android:textColor="@color/m3_text"
+                            android:textSize="14sp" />
+
+                        <TextView
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginBottom="10dp"
+                            android:text="Когда включено, ИИ сама создаёт и обновляет файлы SKILL.md в /root/zerocode/skills/ прямо во время работы."
+                            android:textColor="@color/m3_text_muted"
+                            android:textSize="11.5sp" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btnImportSkill"
+                            style="@style/Widget.Material3.Button.TonalButton"
+                            android:layout_width="match_parent"
+                            android:layout_height="44dp"
+                            android:layout_marginBottom="10dp"
+                            android:text="Загрузить файл SKILL.md / .md"
+                            android:textColor="@color/m3_on_primary_container"
+                            app:backgroundTint="@color/m3_primary_container"
+                            app:cornerRadius="22dp"
+                            app:icon="@drawable/ic_plus"
+                            app:iconTint="@color/m3_on_primary_container" />
+
+                        <LinearLayout
+                            android:id="@+id/skillsList"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:orientation="vertical" />
+                    </LinearLayout>
+
+                    <!-- Sessions Card -->
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:background="@drawable/bg_card"
+                        android:orientation="vertical"
+                        android:padding="16dp">
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginBottom="10dp"
+                            android:text="Сессии"
+                            android:textColor="@color/m3_text"
+                            android:textSize="15sp"
+                            android:textStyle="bold" />
+
+                        <LinearLayout
+                            android:id="@+id/sessionsList"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:orientation="vertical" />
+                    </LinearLayout>
+                </LinearLayout>
+            </ScrollView>
+        </FrameLayout>
+
+        <!-- Expressive Bottom Navigation Bar -->
+        <com.google.android.material.bottomnavigation.BottomNavigationView
+            android:id="@+id/bottomNav"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:background="@color/m3_surface_container"
+            app:itemActiveIndicatorStyle="@style/Widget.Material3.BottomNavigationView.ActiveIndicator"
+            app:itemIconTint="@color/m3_text"
+            app:itemTextColor="@color/m3_text"
+            app:labelVisibilityMode="labeled"
+            app:menu="@menu/bottom_nav_menu" />
+    </LinearLayout>
+
+    <!-- FIRST-RUN SETUP OVERLAY (Hidden automatically once Ubuntu + OpenCode are ready) -->
+    <LinearLayout
+        android:id="@+id/setupOverlay"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="@color/m3_bg"
+        android:gravity="center"
+        android:orientation="vertical"
+        android:padding="28dp"
+        android:visibility="gone">
+
+        <FrameLayout
+            android:layout_width="160dp"
+            android:layout_height="160dp"
+            android:layout_marginBottom="16dp">
+
+            <com.zerocode.app.MaterialShapeView
+                android:id="@+id/setupOctoShape"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent" />
+
+            <com.zerocode.app.PixelImageView
+                android:id="@+id/setupOcto"
+                android:layout_width="116dp"
+                android:layout_height="116dp"
+                android:layout_gravity="center"
+                android:contentDescription="ZerOctopus"
+                android:scaleType="fitCenter"
+                android:src="@drawable/anim_octo_idle" />
+        </FrameLayout>
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="@string/setup_title"
+            android:textColor="@color/m3_text"
+            android:textSize="24sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/setupStatusText"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:layout_marginBottom="24dp"
+            android:gravity="center"
+            android:text="@string/setup_subtitle"
+            android:textColor="@color/m3_text_secondary"
+            android:textSize="14sp" />
+
+        <com.google.android.material.progressindicator.LinearProgressIndicator
+            android:id="@+id/setupProgress"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="24dp"
+            android:indeterminate="true"
+            android:visibility="gone"
+            app:indicatorColor="@color/m3_primary"
+            app:trackColor="@color/m3_primary_container"
+            app:trackCornerRadius="8dp"
+            app:trackThickness="8dp" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnSetupStart"
+            android:layout_width="match_parent"
+            android:layout_height="54dp"
+            android:text="@string/setup_start_btn"
+            android:textSize="15sp"
+            app:backgroundTint="@color/m3_primary"
+            app:cornerRadius="27dp" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnSetupToggleLogs"
+            style="@style/Widget.Material3.Button.TextButton"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:text="@string/setup_show_logs"
+            android:textColor="@color/m3_text_muted" />
+
+        <ScrollView
+            android:id="@+id/setupLogScroll"
+            android:layout_width="match_parent"
+            android:layout_height="180dp"
+            android:layout_marginTop="8dp"
+            android:background="@color/m3_code_bg"
+            android:padding="10dp"
+            android:visibility="gone">
+
+            <TextView
+                android:id="@+id/setupLogText"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:fontFamily="monospace"
+                android:textColor="@color/m3_code_text"
+                android:textSize="10.5sp" />
+        </ScrollView>
+    </LinearLayout>
+</FrameLayout>

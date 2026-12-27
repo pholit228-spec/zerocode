@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">ZeroCode</string>
+    <string name="notif_channel_name">ZeroCode Background</string>
+    <string name="notif_channel_desc">Поддерживает работу агентов в фоне при сворачивании приложения</string>
+    <string name="action_stop">Остановить</string>
+    <string name="tab_chat">Чат</string>
+    <string name="tab_agents">Агенты</string>
+    <string name="tab_tradeplace">Tradeplace</string>
+    <string name="tab_more">Ещё</string>
+    <string name="setup_title">Подготовка ZeroCode</string>
+    <string name="setup_subtitle">Один раз настроим окружение Ubuntu 24.04 и OpenCode. Дальше всё будет запускаться автоматически.</string>
+    <string name="setup_start_btn">Настроить и запустить</string>
+    <string name="setup_show_logs">Показать логи</string>
+    <string name="setup_hide_logs">Скрыть логи</string>
+    <string name="msg_hint">Напишите задачу для ИИ...</string>
+    <string name="cmd_hint">Команда в Ubuntu...</string>
+</resources>

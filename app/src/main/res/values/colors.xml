@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Material 3 Expressive Pastel Palette (Soft Light Lavender / Mint / Peach) -->
+    <color name="m3_bg">#F7F4FB</color>
+    <color name="m3_surface">#FFFFFF</color>
+    <color name="m3_surface_container">#EFEAF6</color>
+    <color name="m3_surface_container_high">#E6DFF2</color>
+    <color name="m3_surface_variant">#F2EDF8</color>
+    <color name="m3_outline">#CFC6DF</color>
+    <color name="m3_outline_subtle">#E4DCEB</color>
+
+    <color name="m3_primary">#6E56CF</color>
+    <color name="m3_on_primary">#FFFFFF</color>
+    <color name="m3_primary_container">#E8DEFF</color>
+    <color name="m3_on_primary_container">#2B1A69</color>
+
+    <color name="m3_secondary">#3E8E7E</color>
+    <color name="m3_secondary_container">#D5F2EA</color>
+    <color name="m3_on_secondary_container">#0F3D34</color>
+
+    <color name="m3_tertiary">#C47B5B</color>
+    <color name="m3_tertiary_container">#FFE4D6</color>
+    <color name="m3_on_tertiary_container">#4F2514</color>
+
+    <color name="m3_text">#241E2E</color>
+    <color name="m3_text_secondary">#5F566F</color>
+    <color name="m3_text_muted">#877E97</color>
+
+    <color name="m3_success">#2E9468</color>
+    <color name="m3_success_bg">#D7F4E6</color>
+    <color name="m3_warn">#B97B1E</color>
+    <color name="m3_warn_bg">#FFF0CC</color>
+    <color name="m3_error">#C74B5B</color>
+    <color name="m3_error_bg">#FFE0E4</color>
+
+    <color name="m3_code_bg">#221D2D</color>
+    <color name="m3_code_text">#EAE3F8</color>
+</resources>
