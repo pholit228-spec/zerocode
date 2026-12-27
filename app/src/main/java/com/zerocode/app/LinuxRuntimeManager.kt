@@ -755,8 +755,7 @@ class LinuxRuntimeManager(
         } else ""
         try {
             val proc = buildShellProcessBuilder(
-                "(command -v pkill >/dev/null 2>&1 && pkill -f '[o]pencode serve' >/dev/null 2>&1 || true); sleep 0.3; " +
-                    "${proxyPrefix}exec opencode serve --hostname 127.0.0.1 --port $OPENCODE_PORT"
+                "${proxyPrefix}exec opencode serve --hostname 127.0.0.1 --port $OPENCODE_PORT"
             ).start()
             opencodeProcess = proc
             isOpencodeRunning = true
@@ -775,7 +774,7 @@ class LinuxRuntimeManager(
         onStatus("Запуск server.py...", false)
         onLog("[server] Starting ZeroCode server.py on 127.0.0.1:$ZEROCODE_PORT...")
         val cmd = if (getProotBinary() != null && isRootfsInstalled()) {
-            "(command -v pkill >/dev/null 2>&1 && pkill -f '[s]erver\\.py' >/dev/null 2>&1 || true); sleep 0.3; exec python3 /root/zerocode/server.py"
+            "exec python3 /root/zerocode/server.py"
         } else {
             "python3 ${File(fallbackZerocodeDir, "server.py").absolutePath}"
         }
