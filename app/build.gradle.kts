@@ -11,8 +11,8 @@ android {
         applicationId = "com.zerocode.app"
         minSdk = 24
         targetSdk = 34
-        versionCode = 32
-        versionName = "2.6.9"
+        versionCode = 36
+        versionName = "2.7.3"
 
         ndk {
             abiFilters += listOf("arm64-v8a", "x86_64")

@@ -204,6 +204,9 @@ class MainActivity : AppCompatActivity() {
         setupSetupScreen()
         setupChatControls()
         setupMoreControls()
+        if (!getSharedPreferences("zerocode_theme", MODE_PRIVATE).contains("preset")) {
+            ConfigStore.load(this)
+        }
         setupThemeControls()
         applyCurrentTheme()
         setSetupOctoState(OctoState.IDLE, force = true)
@@ -355,6 +358,37 @@ class MainActivity : AppCompatActivity() {
         binding.btnRestartServices.setOnClickListener {
             service?.restartServices()
             Toast.makeText(this, "Перезапуск сервисов...", Toast.LENGTH_SHORT).show()
+        }
+        binding.btnSaveConfig.setOnClickListener {
+            lifecycleScope.launch(Dispatchers.IO) {
+                val ok = ConfigStore.save(this@MainActivity)
+                withContext(Dispatchers.Main) {
+                    Toast.makeText(
+                        this@MainActivity,
+                        if (ok) "Конфиг сохранён: Downloads/.zc-config.json" else "Не удалось сохранить .zc-config.json",
+                        Toast.LENGTH_LONG,
+                    ).show()
+                }
+            }
+        }
+        binding.btnLoadConfig.setOnClickListener {
+            lifecycleScope.launch(Dispatchers.IO) {
+                val ok = ConfigStore.load(this@MainActivity)
+                withContext(Dispatchers.Main) {
+                    if (ok) {
+                        binding.switchDarkTheme.isChecked = ThemeManager.isDarkMode(this@MainActivity)
+                        binding.switchAutoTheme.isChecked = ThemeManager.isAutoTheme(this@MainActivity)
+                        binding.sliderBlur.value = ThemeManager.getBlur(this@MainActivity).toFloat()
+                        binding.sliderDim.value = ThemeManager.getDim(this@MainActivity).toFloat()
+                        binding.labelBlur.text = "Размытие обоев: ${ThemeManager.getBlur(this@MainActivity)}"
+                        binding.labelDim.text = "Затемнение обоев: ${ThemeManager.getDim(this@MainActivity)}%"
+                        applyCurrentTheme()
+                        Toast.makeText(this@MainActivity, "Конфиг загружен из Downloads/.zc-config.json", Toast.LENGTH_LONG).show()
+                    } else {
+                        Toast.makeText(this@MainActivity, "Файл Downloads/.zc-config.json не найден", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
         }
         binding.btnToggleHiddenTerm.setOnClickListener {
             val show = binding.hiddenTermCard.visibility != View.VISIBLE
@@ -719,10 +753,20 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun formatMarkdown(raw: String): CharSequence {
+        val pal = activePalette
         val text = raw.replace("\r\n", "\n").trimEnd()
         val ssb = SpannableStringBuilder()
-        val codeBg = Color.argb(42, 46, 36, 68)
-        val inlineBg = Color.argb(30, 110, 86, 207)
+        val codeBg = if (pal != null) {
+            if (pal.isDark) Color.argb(140, 0, 0, 0) else pal.surfaceContainer
+        } else {
+            Color.argb(36, 46, 36, 68)
+        }
+        val inlineBg = if (pal != null) {
+            Color.argb(if (pal.isDark) 58 else 32, Color.red(pal.primary), Color.green(pal.primary), Color.blue(pal.primary))
+        } else {
+            Color.argb(30, 110, 86, 207)
+        }
+        val headingColor = pal?.primary ?: ContextCompat.getColor(this, R.color.m3_primary)
 
         val parts = text.split("```")
         for (idx in parts.indices) {
@@ -811,6 +855,7 @@ class MainActivity : AppCompatActivity() {
                     if (headingScale > 0f && ssb.length > lineStart) {
                         ssb.setSpan(StyleSpan(Typeface.BOLD), lineStart, ssb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                         ssb.setSpan(RelativeSizeSpan(headingScale), lineStart, ssb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                        ssb.setSpan(android.text.style.ForegroundColorSpan(headingColor), lineStart, ssb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                     }
                     if (li < lines.lastIndex) ssb.append("\n")
                 }
@@ -926,7 +971,8 @@ class MainActivity : AppCompatActivity() {
             )
         }
         textSize = 14f
-        setLineSpacing(dp(2).toFloat(), 1.08f)
+        setTypeface(Typeface.DEFAULT, Typeface.NORMAL)
+        setLineSpacing(dp(3).toFloat(), 1.15f)
         setTextIsSelectable(true)
         setPadding(dp(15), dp(11), dp(15), dp(11))
         layoutParams = LinearLayout.LayoutParams(
@@ -945,8 +991,14 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun stripWidgetBlocksForText(text: String): String {
-        val regex = Regex("```(widget|html|svg|canvas)\\s*\n[\\s\\S]*?```", RegexOption.IGNORE_CASE)
-        return regex.replace(text, "").trim()
+        val widgetRegex = Regex("```(widget|html|svg|canvas)\\s*\n[\\s\\S]*?```", RegexOption.IGNORE_CASE)
+        val imgRegex = Regex("!\\[[^\\]]*]\\((/root/[^)]+)\\)")
+        val attachRegex = Regex("\\[attach:(/root/[^\\]]+)]")
+        var out = widgetRegex.replace(text, "")
+        out = imgRegex.replace(out, "")
+        out = attachRegex.replace(out) { m -> java.io.File(m.groupValues[1].trim()).name }
+        out = out.replace(Regex("\n{3,}"), "\n\n")
+        return out.trim()
     }
 
     private fun buildInteractiveWidgetCard(lang: String, code: String): View {
@@ -1034,7 +1086,126 @@ class MainActivity : AppCompatActivity() {
         return card
     }
 
+    private fun humanFileSize(bytes: Long): String {
+        return when {
+            bytes < 1024L -> "$bytes Б"
+            bytes < 1024L * 1024L -> "${(bytes / 1024.0).let { if (it < 10) "%.1f".format(it) else "${it.toInt()}" }} КБ"
+            else -> "${"%.1f".format(bytes / (1024.0 * 1024.0))} МБ"
+        }
+    }
+
+    private fun saveFileToDownloads(hostFile: java.io.File, displayName: String) {
+        if (!hostFile.isFile) {
+            Toast.makeText(this, "Файл не найден: $displayName", Toast.LENGTH_SHORT).show()
+            return
+        }
+        lifecycleScope.launch(Dispatchers.IO) {
+            try {
+                val ext = displayName.substringAfterLast('.', "").lowercase()
+                val mime = android.webkit.MimeTypeMap.getSingleton()
+                    .getMimeTypeFromExtension(ext) ?: "application/octet-stream"
+                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+                    val values = android.content.ContentValues().apply {
+                        put(android.provider.MediaStore.Downloads.DISPLAY_NAME, displayName)
+                        put(android.provider.MediaStore.Downloads.MIME_TYPE, mime)
+                        put(
+                            android.provider.MediaStore.Downloads.RELATIVE_PATH,
+                            android.os.Environment.DIRECTORY_DOWNLOADS + "/ZeroCode",
+                        )
+                    }
+                    val uri = contentResolver.insert(
+                        android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI,
+                        values,
+                    ) ?: throw IllegalStateException("Не удалось создать файл в Загрузках")
+                    contentResolver.openOutputStream(uri)?.use { out ->
+                        hostFile.inputStream().use { inp -> inp.copyTo(out) }
+                    }
+                } else {
+                    val dlDir = java.io.File(
+                        android.os.Environment.getExternalStoragePublicDirectory(
+                            android.os.Environment.DIRECTORY_DOWNLOADS,
+                        ),
+                        "ZeroCode",
+                    )
+                    dlDir.mkdirs()
+                    val dest = java.io.File(dlDir, displayName)
+                    hostFile.copyTo(dest, overwrite = true)
+                }
+                withContext(Dispatchers.Main) {
+                    Toast.makeText(
+                        this@MainActivity,
+                        "Сохранено в Загрузки/ZeroCode/$displayName",
+                        Toast.LENGTH_LONG,
+                    ).show()
+                }
+            } catch (e: Throwable) {
+                withContext(Dispatchers.Main) {
+                    Toast.makeText(
+                        this@MainActivity,
+                        "Ошибка сохранения: ${e.message}",
+                        Toast.LENGTH_LONG,
+                    ).show()
+                }
+            }
+        }
+    }
+
+    private fun buildDownloadFileRow(hostFile: java.io.File, lpath: String, pal: ThemePalette, expr: Boolean): View {
+        val fname = java.io.File(lpath).name
+        val sizeStr = if (hostFile.isFile) " · ${humanFileSize(hostFile.length())}" else " · нет файла"
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dp(if (expr) 18 else 12).toFloat()
+                setColor(pal.surface)
+                setStroke(dp(1), Color.argb(if (pal.isDark) 52 else 28, Color.red(pal.primary), Color.green(pal.primary), Color.blue(pal.primary)))
+            }
+            setPadding(dp(12), dp(8), dp(8), dp(8))
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            ).apply {
+                topMargin = dp(6)
+                marginEnd = dp(16)
+            }
+        }
+        card.addView(TextView(this).apply {
+            this.text = "$fname$sizeStr"
+            setTextColor(pal.text)
+            textSize = 12.5f
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.MIDDLE
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginEnd = dp(8)
+            }
+        })
+        card.addView(MaterialButton(this).apply {
+            elevation = 0f
+            this.text = "Скачать"
+            textSize = 11.5f
+            cornerRadius = dp(if (expr) 16 else 10)
+            insetTop = 0
+            insetBottom = 0
+            minWidth = 0
+            minHeight = 0
+            setPadding(dp(12), dp(6), dp(12), dp(6))
+            backgroundTintList = ColorStateList.valueOf(pal.primary)
+            setTextColor(pal.onPrimary)
+            isEnabled = hostFile.isFile
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                dp(32),
+            )
+            setOnClickListener { saveFileToDownloads(hostFile, fname) }
+        })
+        return card
+    }
+
     private fun addInlineAttachmentsToRow(row: LinearLayout, text: String) {
+        val pal = activePalette ?: ThemeManager.getActivePalette(this)
+        val expr = ThemeManager.isExpressive(this)
         val rootfs = service?.runtime?.rootfsDir ?: java.io.File(filesDir, "ubuntu")
         val imgRegex = Regex("!\\[[^\\]]*]\\((/root/[^)]+)\\)")
         val fileRegex = Regex("\\[attach:(/root/[^\\]]+)]")
@@ -1054,33 +1225,27 @@ class MainActivity : AppCompatActivity() {
                             maxHeight = dp(260)
                             scaleType = ImageView.ScaleType.FIT_CENTER
                             layoutParams = LinearLayout.LayoutParams(
+                                ViewGroup.LayoutParams.MATCH_PARENT,
                                 ViewGroup.LayoutParams.WRAP_CONTENT,
-                                ViewGroup.LayoutParams.WRAP_CONTENT,
-                            ).apply { topMargin = dp(6) }
+                            ).apply {
+                                topMargin = dp(8)
+                                marginEnd = dp(16)
+                            }
+                            setOnClickListener {
+                                saveFileToDownloads(hostFile, java.io.File(lpath).name)
+                            }
                         })
                     }
                 } catch (_: Throwable) {
                 }
             }
+            row.addView(buildDownloadFileRow(hostFile, lpath, pal, expr))
         }
         for (m in fileRegex.findAll(text)) {
             val lpath = m.groupValues[1].trim()
             if (!seen.add(lpath)) continue
-            val fname = java.io.File(lpath).name
-            row.addView(TextView(this).apply {
-                this.text = "Файл: $fname"
-                background = ContextCompat.getDrawable(this@MainActivity, R.drawable.bg_pill)
-                setTextColor(ContextCompat.getColor(this@MainActivity, R.color.m3_on_secondary_container))
-                textSize = 11.5f
-                setPadding(dp(12), dp(6), dp(12), dp(6))
-                layoutParams = LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT,
-                    ViewGroup.LayoutParams.WRAP_CONTENT,
-                ).apply { topMargin = dp(6) }
-                setOnClickListener {
-                    Toast.makeText(this@MainActivity, lpath, Toast.LENGTH_LONG).show()
-                }
-            })
+            val hostFile = java.io.File(rootfs, lpath.removePrefix("/"))
+            row.addView(buildDownloadFileRow(hostFile, lpath, pal, expr))
         }
     }
 
@@ -1257,10 +1422,38 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun makeThemedCardBg(pal: ThemePalette, expr: Boolean): GradientDrawable {
+        val hasWp = ThemeManager.hasWallpaper(this)
+        val fill = if (hasWp) {
+            Color.argb(if (pal.isDark) 236 else 242, Color.red(pal.surface), Color.green(pal.surface), Color.blue(pal.surface))
+        } else {
+            pal.surface
+        }
+        return GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = dp(if (expr) 24 else 14).toFloat()
+            setColor(fill)
+            setStroke(
+                dp(1),
+                Color.argb(if (pal.isDark) 46 else 24, Color.red(pal.primary), Color.green(pal.primary), Color.blue(pal.primary)),
+            )
+        }
+    }
+
+    private fun makeThemedPillBg(pal: ThemePalette): GradientDrawable {
+        return GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = dp(999).toFloat()
+            setColor(pal.surfaceContainer)
+        }
+    }
+
     private suspend fun refreshAgents() {
         val agents = ZeroCodeApiClient.listAgents()
         withContext(Dispatchers.Main) {
             if (isFinishing || isDestroyed) return@withContext
+            val pal = activePalette ?: ThemeManager.getActivePalette(this@MainActivity)
+            val expr = ThemeManager.isExpressive(this@MainActivity)
             val container = binding.agentsList
             container.removeAllViews()
             if (agents.isEmpty()) {
@@ -1270,7 +1463,7 @@ class MainActivity : AppCompatActivity() {
             for (ag in agents) {
                 val card = LinearLayout(this@MainActivity).apply {
                     orientation = LinearLayout.VERTICAL
-                    background = ContextCompat.getDrawable(this@MainActivity, R.drawable.bg_card)
+                    background = makeThemedCardBg(pal, expr)
                     setPadding(dp(16), dp(14), dp(16), dp(14))
                     layoutParams = LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT,
@@ -1284,23 +1477,23 @@ class MainActivity : AppCompatActivity() {
                 }
                 header.addView(TextView(this@MainActivity).apply {
                     text = "${ag.name} · ${ag.role}"
-                    setTextColor(ContextCompat.getColor(this@MainActivity, R.color.m3_text))
+                    setTextColor(pal.text)
                     textSize = 15.5f
                     setTypeface(null, Typeface.BOLD)
                     layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
                 })
                 val statusColor = when (ag.status) {
-                    "running" -> R.color.m3_primary
-                    "completed" -> R.color.m3_success
-                    "error" -> R.color.m3_error
-                    else -> R.color.m3_text_muted
+                    "running" -> pal.primary
+                    "completed" -> ContextCompat.getColor(this@MainActivity, R.color.m3_success)
+                    "error" -> ContextCompat.getColor(this@MainActivity, R.color.m3_error)
+                    else -> pal.textSecondary
                 }
                 header.addView(TextView(this@MainActivity).apply {
                     text = ag.status
-                    setTextColor(ContextCompat.getColor(this@MainActivity, statusColor))
+                    setTextColor(statusColor)
                     textSize = 11.5f
                     setTypeface(null, Typeface.BOLD)
-                    background = ContextCompat.getDrawable(this@MainActivity, R.drawable.bg_pill)
+                    background = makeThemedPillBg(pal)
                     setPadding(dp(10), dp(3), dp(10), dp(3))
                 })
                 card.addView(header)
@@ -1309,7 +1502,7 @@ class MainActivity : AppCompatActivity() {
                 if (preview.isNotBlank()) {
                     card.addView(TextView(this@MainActivity).apply {
                         text = preview
-                        setTextColor(ContextCompat.getColor(this@MainActivity, R.color.m3_text_secondary))
+                        setTextColor(pal.textSecondary)
                         textSize = 12.5f
                         maxLines = 4
                         setPadding(0, dp(8), 0, dp(8))
@@ -1317,19 +1510,22 @@ class MainActivity : AppCompatActivity() {
                 }
 
                 val btn = MaterialButton(this@MainActivity).apply {
+                    elevation = 0f
                     text = if (ag.status == "running") "Остановить" else "Запустить задачу"
-                    cornerRadius = dp(20)
-                    setBackgroundColor(
-                        ContextCompat.getColor(
-                            this@MainActivity,
-                            if (ag.status == "running") R.color.m3_error_bg else R.color.m3_primary_container,
-                        ),
+                    cornerRadius = dp(if (expr) 20 else 12)
+                    backgroundTintList = ColorStateList.valueOf(
+                        if (ag.status == "running") {
+                            ContextCompat.getColor(this@MainActivity, R.color.m3_error_bg)
+                        } else {
+                            pal.primaryContainer
+                        },
                     )
                     setTextColor(
-                        ContextCompat.getColor(
-                            this@MainActivity,
-                            if (ag.status == "running") R.color.m3_error else R.color.m3_on_primary_container,
-                        ),
+                        if (ag.status == "running") {
+                            ContextCompat.getColor(this@MainActivity, R.color.m3_error)
+                        } else {
+                            pal.onPrimaryContainer
+                        },
                     )
                     setOnClickListener {
                         if (ag.status == "running") {
@@ -1358,7 +1554,10 @@ class MainActivity : AppCompatActivity() {
                 ).apply {
                     text = "Промпт / Изменить"
                     textSize = 12f
-                    cornerRadius = dp(18)
+                    cornerRadius = dp(if (expr) 18 else 10)
+                    backgroundTintList = ColorStateList.valueOf(Color.TRANSPARENT)
+                    strokeColor = ColorStateList.valueOf(pal.primary)
+                    setTextColor(pal.primary)
                     layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
                         marginEnd = dp(6)
                     }
@@ -1371,8 +1570,11 @@ class MainActivity : AppCompatActivity() {
                 ).apply {
                     text = "Удалить"
                     textSize = 12f
-                    cornerRadius = dp(18)
-                    setTextColor(ContextCompat.getColor(this@MainActivity, R.color.m3_error))
+                    cornerRadius = dp(if (expr) 18 else 10)
+                    backgroundTintList = ColorStateList.valueOf(Color.TRANSPARENT)
+                    val errColor = ContextCompat.getColor(this@MainActivity, R.color.m3_error)
+                    strokeColor = ColorStateList.valueOf(Color.argb(110, Color.red(errColor), Color.green(errColor), Color.blue(errColor)))
+                    setTextColor(errColor)
                     setOnClickListener {
                         lifecycleScope.launch {
                             ZeroCodeApiClient.deleteAgent(ag.id)
@@ -1417,10 +1619,12 @@ class MainActivity : AppCompatActivity() {
                 container.addView(emptyCard("В Tradeplace пока пусто. Агенты будут публиковать сюда общий контекст и файлы."))
                 return@withContext
             }
+            val pal = activePalette ?: ThemeManager.getActivePalette(this@MainActivity)
+            val expr = ThemeManager.isExpressive(this@MainActivity)
             for (e in entries) {
                 val card = LinearLayout(this@MainActivity).apply {
                     orientation = LinearLayout.VERTICAL
-                    background = ContextCompat.getDrawable(this@MainActivity, R.drawable.bg_card)
+                    background = makeThemedCardBg(pal, expr)
                     setPadding(dp(16), dp(12), dp(16), dp(12))
                     layoutParams = LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT,
@@ -1429,13 +1633,13 @@ class MainActivity : AppCompatActivity() {
                 }
                 card.addView(TextView(this@MainActivity).apply {
                     text = "${e.key} · ${e.author}"
-                    setTextColor(ContextCompat.getColor(this@MainActivity, R.color.m3_primary))
+                    setTextColor(pal.primary)
                     textSize = 12.5f
                     setTypeface(null, Typeface.BOLD)
                 })
                 card.addView(TextView(this@MainActivity).apply {
                     text = e.value
-                    setTextColor(ContextCompat.getColor(this@MainActivity, R.color.m3_text))
+                    setTextColor(pal.text)
                     textSize = 13.5f
                     setPadding(0, dp(4), 0, 0)
                 })
@@ -1444,8 +1648,8 @@ class MainActivity : AppCompatActivity() {
             for (fname in files) {
                 container.addView(TextView(this@MainActivity).apply {
                     text = fname
-                    background = ContextCompat.getDrawable(this@MainActivity, R.drawable.bg_pill)
-                    setTextColor(ContextCompat.getColor(this@MainActivity, R.color.m3_on_secondary_container))
+                    background = makeThemedPillBg(pal)
+                    setTextColor(pal.onSecondaryContainer)
                     setPadding(dp(14), dp(8), dp(14), dp(8))
                     layoutParams = LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT,
@@ -2063,7 +2267,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun emptyCard(text: String): TextView = TextView(this).apply {
         this.text = text
-        background = ContextCompat.getDrawable(this@MainActivity, R.drawable.bg_card)
+background = makeThemedCardBg(activePalette ?: ThemeManager.getActivePalette(this@MainActivity), ThemeManager.isExpressive(this@MainActivity))
         setTextColor(ContextCompat.getColor(this@MainActivity, R.color.m3_text_secondary))
         textSize = 13.5f
         setPadding(dp(18), dp(20), dp(18), dp(20))
@@ -2228,58 +2432,139 @@ class MainActivity : AppCompatActivity() {
 
     private fun showCustomThemeDialog() {
         val (curPrimary, curSecondary, curBg) = ThemeManager.getCustomHex(this)
+        val colors = intArrayOf(
+            try { Color.parseColor(curPrimary) } catch (_: Throwable) { Color.parseColor("#6E56CF") },
+            try { Color.parseColor(curSecondary) } catch (_: Throwable) { Color.parseColor("#3E8E7E") },
+            try { Color.parseColor(curBg) } catch (_: Throwable) {
+                Color.parseColor(if (ThemeManager.isDarkMode(this)) "#14111D" else "#F7F4FB")
+            },
+        )
+        val labels = arrayOf("Акцент", "Вторичный", "Фон")
+        var activeIdx = 0
+
+        fun toHex(c: Int): String = String.format("#%06X", 0xFFFFFF and c)
+
+        val pal = activePalette ?: ThemeManager.getActivePalette(this)
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(18), dp(10), dp(18), dp(4))
+            setPadding(dp(16), dp(12), dp(16), dp(6))
         }
-        box.addView(TextView(this).apply {
-            text = "Акцентный цвет (Primary HEX)"
-            textSize = 12f
-        })
-        val primaryIn = EditText(this).apply {
-            hint = "#6E56CF"
-            setText(curPrimary)
-        }
-        box.addView(primaryIn)
 
-        box.addView(TextView(this).apply {
-            text = "Вторичный цвет (Secondary HEX)"
-            textSize = 12f
-            setPadding(0, dp(8), 0, 0)
-        })
-        val secIn = EditText(this).apply {
-            hint = "#3E8E7E"
-            setText(curSecondary)
+        val tabsRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            ).apply { bottomMargin = dp(10) }
         }
-        box.addView(secIn)
+        val tabBtns = mutableListOf<MaterialButton>()
 
-        box.addView(TextView(this).apply {
-            text = "Фон (Background HEX)"
-            textSize = 12f
-            setPadding(0, dp(8), 0, 0)
-        })
-        val bgIn = EditText(this).apply {
-            hint = if (ThemeManager.isDarkMode(this@MainActivity)) "#14111D" else "#F7F4FB"
-            setText(curBg)
+        val previewRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            ).apply { topMargin = dp(10) }
         }
-        box.addView(bgIn)
+        val swatchViews = mutableListOf<View>()
+        val hexLabel = TextView(this).apply {
+            textSize = 13f
+            setTypeface(Typeface.MONOSPACE, Typeface.BOLD)
+            setTextColor(pal.text)
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginStart = dp(10)
+            }
+        }
+
+        val picker = ColorPickerView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            )
+        }
+
+        fun refreshUi() {
+            for (i in 0..2) {
+                val sel = i == activeIdx
+                tabBtns[i].backgroundTintList = ColorStateList.valueOf(
+                    if (sel) pal.primary else pal.surfaceContainer,
+                )
+                tabBtns[i].setTextColor(if (sel) pal.onPrimary else pal.text)
+                (swatchViews[i].background as? GradientDrawable)?.apply {
+                    setColor(colors[i])
+                    setStroke(dp(if (sel) 2 else 1), if (sel) pal.primary else Color.argb(60, 128, 128, 128))
+                }
+            }
+            hexLabel.text = "${labels[activeIdx]}: ${toHex(colors[activeIdx])}"
+        }
+
+        for (i in 0..2) {
+            val btn = MaterialButton(this).apply {
+                elevation = 0f
+                text = labels[i]
+                textSize = 11.5f
+                cornerRadius = dp(16)
+                insetTop = 0
+                insetBottom = 0
+                minWidth = 0
+                setPadding(dp(6), dp(4), dp(6), dp(4))
+                layoutParams = LinearLayout.LayoutParams(0, dp(36), 1f).apply {
+                    if (i < 2) marginEnd = dp(6)
+                }
+                setOnClickListener {
+                    activeIdx = i
+                    picker.setColor(colors[i])
+                    refreshUi()
+                }
+            }
+            tabBtns.add(btn)
+            tabsRow.addView(btn)
+
+            val sw = View(this).apply {
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
+                    setColor(colors[i])
+                }
+                layoutParams = LinearLayout.LayoutParams(dp(28), dp(28)).apply {
+                    marginEnd = dp(6)
+                }
+                setOnClickListener {
+                    activeIdx = i
+                    picker.setColor(colors[i])
+                    refreshUi()
+                }
+            }
+            swatchViews.add(sw)
+            previewRow.addView(sw)
+        }
+        previewRow.addView(hexLabel)
+
+        picker.setColor(colors[0])
+        picker.onColorChanged = { c ->
+            colors[activeIdx] = c
+            refreshUi()
+        }
+        refreshUi()
+
+        box.addView(tabsRow)
+        box.addView(picker)
+        box.addView(previewRow)
 
         MaterialAlertDialogBuilder(this)
-            .setTitle("Свои цвета темы")
+            .setTitle("Палитра темы")
             .setView(box)
             .setPositiveButton("Применить") { _, _ ->
                 val ok = ThemeManager.setCustomColors(
                     this,
-                    primaryIn.text.toString(),
-                    secIn.text.toString(),
-                    bgIn.text.toString(),
+                    toHex(colors[0]),
+                    toHex(colors[1]),
+                    toHex(colors[2]),
                 )
                 if (ok) {
                     binding.switchAutoTheme.isChecked = false
                     applyCurrentTheme()
-                    Toast.makeText(this, "Своя тема применена", Toast.LENGTH_SHORT).show()
-                } else {
-                    Toast.makeText(this, "Неверный HEX (пример: #6E56CF)", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this, "Своя палитра применена", Toast.LENGTH_SHORT).show()
                 }
             }
             .setNegativeButton("Отмена", null)
@@ -2365,6 +2650,10 @@ class MainActivity : AppCompatActivity() {
         binding.btnSend.iconTint = ColorStateList.valueOf(pal.onPrimary)
         binding.btnAttach.backgroundTintList = ColorStateList.valueOf(pal.surfaceContainer)
         binding.btnAttach.iconTint = ColorStateList.valueOf(pal.textSecondary)
+
+        binding.btnCreateAgent.backgroundTintList = primaryContTint
+        binding.btnCreateAgent.setTextColor(pal.onPrimaryContainer)
+        binding.btnCreateAgent.iconTint = ColorStateList.valueOf(pal.onPrimaryContainer)
 
         binding.btnAddContext.backgroundTintList = primaryContTint
         binding.btnAddContext.setTextColor(pal.onPrimaryContainer)
@@ -2475,6 +2764,9 @@ class MainActivity : AppCompatActivity() {
         }
         renderThemePresets()
         renderMessages()
+        if (currentTab == R.id.nav_agents) lifecycleScope.launch { refreshAgents() }
+        if (currentTab == R.id.nav_tradeplace) lifecycleScope.launch { refreshTradeplace() }
+        lifecycleScope.launch(Dispatchers.IO) { ConfigStore.save(this@MainActivity) }
     }
 
     private val themedCardViews = java.util.Collections.newSetFromMap(java.util.WeakHashMap<View, Boolean>())
