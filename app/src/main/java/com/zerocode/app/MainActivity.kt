@@ -390,6 +390,10 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         }
+        binding.hiddenTermScroll.setOnTouchListener { v, _ ->
+            v.parent?.requestDisallowInterceptTouchEvent(true)
+            false
+        }
         binding.btnToggleHiddenTerm.setOnClickListener {
             val show = binding.hiddenTermCard.visibility != View.VISIBLE
             binding.hiddenTermCard.visibility = if (show) View.VISIBLE else View.GONE
@@ -397,6 +401,9 @@ class MainActivity : AppCompatActivity() {
                 if (show) "Скрыть терминал и логи" else "Показать терминал и логи"
             if (show) {
                 binding.hiddenTermOutput.text = service?.getLogsSnapshot().orEmpty()
+                binding.hiddenTermScroll.post {
+                    binding.hiddenTermScroll.fullScroll(View.FOCUS_DOWN)
+                }
             }
         }
         binding.btnRunHiddenCmd.setOnClickListener { submitHiddenCmd() }

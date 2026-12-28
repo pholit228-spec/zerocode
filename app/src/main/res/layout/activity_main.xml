@@ -801,15 +801,23 @@
                         android:padding="12dp"
                         android:visibility="gone">
 
-                        <TextView
-                            android:id="@+id/hiddenTermOutput"
+                        <ScrollView
+                            android:id="@+id/hiddenTermScroll"
                             android:layout_width="match_parent"
                             android:layout_height="220dp"
-                            android:fontFamily="monospace"
-                            android:scrollbars="vertical"
-                            android:textColor="@color/m3_code_text"
-                            android:textIsSelectable="true"
-                            android:textSize="11sp" />
+                            android:fadeScrollbars="false"
+                            android:nestedScrollingEnabled="true"
+                            android:scrollbars="vertical">
+
+                            <TextView
+                                android:id="@+id/hiddenTermOutput"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:fontFamily="monospace"
+                                android:textColor="@color/m3_code_text"
+                                android:textIsSelectable="true"
+                                android:textSize="11sp" />
+                        </ScrollView>
 
                         <LinearLayout
                             android:layout_width="match_parent"
