@@ -2867,7 +2867,7 @@ background = makeThemedCardBg(activePalette ?: ThemeManager.getActivePalette(thi
         renderMessages()
         if (currentTab == R.id.nav_agents) lifecycleScope.launch { refreshAgents() }
         if (currentTab == R.id.nav_tradeplace) lifecycleScope.launch { refreshTradeplace() }
-        lifecycleScope.launch(Dispatchers.IO) { ConfigStore.save(this@MainActivity) }
+
     }
 
     private val themedCardViews = java.util.Collections.newSetFromMap(java.util.WeakHashMap<View, Boolean>())

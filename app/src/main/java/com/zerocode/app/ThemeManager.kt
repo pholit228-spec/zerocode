@@ -4,7 +4,10 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
+import android.graphics.RenderEffect
+import android.graphics.Shader
 import android.net.Uri
+import android.os.Build
 import android.widget.ImageView
 import java.io.File
 import java.io.FileOutputStream
@@ -45,6 +48,8 @@ object ThemeManager {
     private const val KEY_CUSTOM_SECONDARY = "custom_secondary"
     private const val KEY_CUSTOM_BG = "custom_bg"
     private const val WALLPAPER_NAME = "theme_wallpaper.jpg"
+    @Volatile private var cachedWallpaperKey: String? = null
+    @Volatile private var cachedWallpaperBmp: Bitmap? = null
 
     private val presetSpecs = listOf(
         Triple("lavender", "Лаванда", 252f to 0.56f),
@@ -252,8 +257,10 @@ object ThemeManager {
                 Bitmap.createScaledBitmap(raw, (w * scale).roundToInt(), (h * scale).roundToInt(), true)
             } else raw
 
+            cachedWallpaperKey = null
+            cachedWallpaperBmp = null
             FileOutputStream(wallpaperFile(context)).use { out ->
-                target.compress(Bitmap.CompressFormat.JPEG, 88, out)
+                target.compress(Bitmap.CompressFormat.JPEG, 92, out)
             }
             if (target !== raw) target.recycle()
 
@@ -282,6 +289,8 @@ object ThemeManager {
     }
 
     fun clearWallpaper(context: Context) {
+        cachedWallpaperKey = null
+        cachedWallpaperBmp = null
         try {
             wallpaperFile(context).delete()
         } catch (_: Throwable) {
@@ -315,24 +324,53 @@ object ThemeManager {
         return if (bestWeight > 0f) (bestBin * 10f + 5f) else 252f
     }
 
+    private fun computeInSampleSize(srcW: Int, srcH: Int, reqW: Int, reqH: Int): Int {
+        var inSample = 1
+        if (srcH > reqH || srcW > reqW) {
+            val halfH = srcH / 2
+            val halfW = srcW / 2
+            while ((halfH / inSample) >= reqH && (halfW / inSample) >= reqW) {
+                inSample *= 2
+            }
+        }
+        return inSample.coerceAtLeast(1)
+    }
+
     fun loadWallpaperBitmap(context: Context, blurRadius: Int): Bitmap? {
         val f = wallpaperFile(context)
         if (!f.exists() || f.length() == 0L) return null
+        val dm = context.resources.displayMetrics
+        val reqW = dm.widthPixels.coerceAtLeast(720)
+        val reqH = dm.heightPixels.coerceAtLeast(1280)
+        val useGpuBlur = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+        val key = "${f.absolutePath}|${f.lastModified()}|${f.length()}|${reqW}x${reqH}|${if (useGpuBlur) 0 else blurRadius}"
+        val cached = cachedWallpaperBmp
+        if (cached != null && !cached.isRecycled && cachedWallpaperKey == key) {
+            return cached
+        }
         return try {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(f.absolutePath, bounds)
             val opts = BitmapFactory.Options().apply {
-                inSampleSize = if (blurRadius > 0) 2 else 1
+                inSampleSize = computeInSampleSize(bounds.outWidth, bounds.outHeight, reqW, reqH)
+                inPreferredConfig = Bitmap.Config.ARGB_8888
             }
             val base = BitmapFactory.decodeFile(f.absolutePath, opts) ?: return null
-            if (blurRadius <= 0) return base
-
-            val factor = 1f + (blurRadius * 0.42f)
-            val sw = (base.width / factor).roundToInt().coerceAtLeast(18)
-            val sh = (base.height / factor).roundToInt().coerceAtLeast(18)
-            val tiny = Bitmap.createScaledBitmap(base, sw, sh, true)
-            val smooth = Bitmap.createScaledBitmap(tiny, base.width, base.height, true)
-            tiny.recycle()
-            if (base !== smooth) base.recycle()
-            smooth
+            val result = if (blurRadius <= 0 || useGpuBlur) {
+                base
+            } else {
+                val factor = 1f + (blurRadius * 0.25f)
+                val sw = (base.width / factor).roundToInt().coerceAtLeast(120)
+                val sh = (base.height / factor).roundToInt().coerceAtLeast(120)
+                val scaled = Bitmap.createScaledBitmap(base, sw, sh, true)
+                val smooth = Bitmap.createScaledBitmap(scaled, base.width, base.height, true)
+                if (scaled !== smooth) scaled.recycle()
+                if (base !== smooth) base.recycle()
+                smooth
+            }
+            cachedWallpaperKey = key
+            cachedWallpaperBmp = result
+            result
         } catch (_: Throwable) {
             null
         }
@@ -344,6 +382,9 @@ object ThemeManager {
         dimView: android.view.View,
     ) {
         if (!hasWallpaper(context)) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                imageView.setRenderEffect(null)
+            }
             imageView.setImageDrawable(null)
             imageView.visibility = android.view.View.GONE
             dimView.visibility = android.view.View.GONE
@@ -353,11 +394,24 @@ object ThemeManager {
         val dim = getDim(context)
         val bmp = loadWallpaperBitmap(context, blur)
         if (bmp == null) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                imageView.setRenderEffect(null)
+            }
             imageView.visibility = android.view.View.GONE
             dimView.visibility = android.view.View.GONE
             return
         }
         imageView.setImageBitmap(bmp)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            if (blur > 0) {
+                val radiusPx = (blur * 2.2f).coerceIn(1f, 60f)
+                imageView.setRenderEffect(
+                    RenderEffect.createBlurEffect(radiusPx, radiusPx, Shader.TileMode.CLAMP),
+                )
+            } else {
+                imageView.setRenderEffect(null)
+            }
+        }
         imageView.visibility = android.view.View.VISIBLE
         val alpha = ((dim / 100f) * 255f).roundToInt().coerceIn(0, 210)
         dimView.setBackgroundColor(Color.argb(alpha, 18, 14, 28))

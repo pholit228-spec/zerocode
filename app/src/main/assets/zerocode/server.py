@@ -2366,6 +2366,7 @@ class AgentManager:
         live_reason: Dict[Tuple[str, int], str] = {}
         started = False
         finished = False
+        stream_started_at = time.time()
         deadline = time.time() + REQUEST_TIMEOUT
 
         while time.time() < deadline and not finished and not stop_flag.is_set():
@@ -3177,20 +3178,20 @@ class ZeroCodeHandler(BaseHTTPRequestHandler):
             url = f"{_runtime_state['opencode_url']}/api/event"
             headers = auth_headers()
             headers["Accept"] = "text/event-stream"
-            consecutive_failures = 0
+            attempts = 0
+            max_attempts = 3
             try:
-                while not stop_evt.is_set():
+                while not stop_evt.is_set() and attempts < max_attempts:
+                    attempts += 1
                     req = urllib.request.Request(url, headers=headers, method="GET")
                     try:
                         with urllib.request.urlopen(req, timeout=REQUEST_TIMEOUT) as resp:
                             if resp.status != 200:
-                                consecutive_failures += 1
                                 stream_err_box[:] = [f"OpenCode /api/event HTTP {resp.status}"]
-                                if consecutive_failures >= 5:
+                                if attempts >= max_attempts:
                                     return
-                                time.sleep(0.5)
+                                stop_evt.wait(0.5)
                                 continue
-                            consecutive_failures = 0
                             connected.set()
                             buf: List[str] = []
                             while not stop_evt.is_set():
@@ -3205,6 +3206,7 @@ class ZeroCodeHandler(BaseHTTPRequestHandler):
                                         try:
                                             evt = json.loads("\n".join(buf))
                                             if isinstance(evt, dict):
+                                                attempts = 0
                                                 event_q.put(evt)
                                         except json.JSONDecodeError:
                                             pass
@@ -3212,14 +3214,13 @@ class ZeroCodeHandler(BaseHTTPRequestHandler):
                     except Exception as ex:
                         if stop_evt.is_set():
                             return
-                        consecutive_failures += 1
                         stream_err_box[:] = [f"OpenCode /api/event error: {ex}"]
-                        if consecutive_failures >= 5:
+                        if attempts >= max_attempts:
                             return
-                        time.sleep(0.5)
+                        stop_evt.wait(0.5)
                     else:
-                        if not stop_evt.is_set():
-                            time.sleep(0.3)
+                        if not stop_evt.is_set() and attempts < max_attempts:
+                            stop_evt.wait(0.5)
             finally:
                 event_q.put(None)
 
@@ -3276,7 +3277,7 @@ class ZeroCodeHandler(BaseHTTPRequestHandler):
                             if str(st_p.get("status") or "").lower() in ("pending", "running", "in_progress"):
                                 return True
                         break
-                if not saw_new_assistant and not started:
+                if not saw_new_assistant and not started and (time.time() - stream_started_at) < 30.0:
                     return True
             except Exception:
                 return False
