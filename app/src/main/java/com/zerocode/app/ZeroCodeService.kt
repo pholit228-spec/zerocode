@@ -59,6 +59,7 @@ class ZeroCodeService : Service() {
         const val ACTION_AUTO_START = "com.zerocode.app.ACTION_AUTO_START"
         private const val PREFS_NAME = "zerocode_prefs"
         private const val KEY_TOR_ENABLED = "tor_enabled"
+        private const val KEY_PROXY_MODE = "proxy_mode"
     }
 
     override fun onCreate() {
@@ -129,41 +130,79 @@ class ZeroCodeService : Service() {
         return prefs.getBoolean(KEY_TOR_ENABLED, false)
     }
 
+    fun getProxyMode(): String {
+        val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        return prefs.getString(KEY_PROXY_MODE, "tor") ?: "tor"
+    }
+
+    fun setProxyMode(mode: String, onDone: ((Boolean, String) -> Unit)? = null) {
+        val clean = if (mode == "warp") "warp" else "tor"
+        getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit().putString(KEY_PROXY_MODE, clean).apply()
+        if (isTorEnabled()) {
+            setTorEnabled(true, onDone)
+        } else {
+            val label = if (clean == "warp") "Cloudflare WARP" else "Tor"
+            onDone?.invoke(true, "Режим Swap IP: $label")
+        }
+    }
+
     fun setTorEnabled(enabled: Boolean, onDone: ((Boolean, String) -> Unit)? = null) {
         val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val mode = getProxyMode()
         serviceScope.launch {
             if (enabled) {
-                if (!runtime.isTorInstalled()) {
-                    val code = runtime.installTor()
-                    if (code != 0 || !runtime.isTorInstalled()) {
-                        prefs.edit().putBoolean(KEY_TOR_ENABLED, false).apply()
-                        onDone?.invoke(false, "Не удалось установить Tor (проверьте интернет и логи)")
-                        return@launch
+                if (mode == "warp") {
+                    runtime.stopTor()
+                    if (!runtime.isWarpInstalled()) {
+                        val code = runtime.installWarp()
+                        if (code != 0 || !runtime.isWarpInstalled()) {
+                            prefs.edit().putBoolean(KEY_TOR_ENABLED, false).apply()
+                            onDone?.invoke(false, "Не удалось установить WARP (wgcf/wireproxy). См. логи")
+                            return@launch
+                        }
                     }
+                    prefs.edit().putBoolean(KEY_TOR_ENABLED, true).apply()
+                    if (!runtime.isWarpRunning) runtime.startWarp()
+                    if (isOpencodeInstalled()) runtime.startOpencode(useTor = true, proxyMode = "warp")
+                    onDone?.invoke(true, "Cloudflare WARP включён")
+                } else {
+                    runtime.stopWarp()
+                    if (!runtime.isTorInstalled()) {
+                        val code = runtime.installTor()
+                        if (code != 0 || !runtime.isTorInstalled()) {
+                            prefs.edit().putBoolean(KEY_TOR_ENABLED, false).apply()
+                            onDone?.invoke(false, "Не удалось установить Tor (проверьте интернет и логи)")
+                            return@launch
+                        }
+                    }
+                    prefs.edit().putBoolean(KEY_TOR_ENABLED, true).apply()
+                    if (!runtime.isTorRunning) runtime.startTor()
+                    if (isOpencodeInstalled()) runtime.startOpencode(useTor = true, proxyMode = "tor")
+                    onDone?.invoke(true, "Tor включён (OpenCode перезапущен через прокси)")
                 }
-                prefs.edit().putBoolean(KEY_TOR_ENABLED, true).apply()
-                if (!runtime.isTorRunning) {
-                    runtime.startTor()
-                }
-                if (isOpencodeInstalled()) {
-                    runtime.startOpencode(useTor = true)
-                }
-                onDone?.invoke(true, "Tor включён (OpenCode перезапущен через прокси)")
             } else {
                 prefs.edit().putBoolean(KEY_TOR_ENABLED, false).apply()
                 runtime.stopTor()
+                runtime.stopWarp()
                 if (isOpencodeInstalled()) {
                     runtime.startOpencode(useTor = false)
                 }
-                onDone?.invoke(true, "Tor выключен (прямое подключение)")
+                onDone?.invoke(true, "Прокси выключен (прямое подключение)")
             }
         }
     }
 
     fun swapTorIp(onResult: (Boolean, String) -> Unit) {
         serviceScope.launch {
+            val mode = getProxyMode()
             if (!isTorEnabled()) {
-                onResult(false, "Сначала включите Tor в настройках (вкладка «Ещё»)")
+                val label = if (mode == "warp") "WARP" else "Tor"
+                onResult(false, "Сначала включите прокси ($label) во вкладке «Ещё»")
+                return@launch
+            }
+            if (mode == "warp") {
+                val (ok, msg) = runtime.swapWarpIp()
+                onResult(ok, msg)
                 return@launch
             }
             if (!runtime.isTorRunning && runtime.isTorInstalled()) {
@@ -187,11 +226,15 @@ class ZeroCodeService : Service() {
             servicesMutex.withLock {
                 runtime.extractBundledAssets()
                 val torOn = isTorEnabled()
-                if (torOn && runtime.isTorInstalled() && !runtime.isTorRunning) {
-                    runtime.startTor()
+                if (torOn) {
+                    if (getProxyMode() == "warp" && runtime.isWarpInstalled() && !runtime.isWarpRunning) {
+                        runtime.startWarp()
+                    } else if (getProxyMode() == "tor" && runtime.isTorInstalled() && !runtime.isTorRunning) {
+                        runtime.startTor()
+                    }
                 }
                 if (isOpencodeInstalled() && !runtime.isOpencodeRunning) {
-                    runtime.startOpencode(useTor = torOn)
+                    runtime.startOpencode(useTor = torOn, proxyMode = getProxyMode())
                 }
                 if (!runtime.isServerRunning) {
                     runtime.startZeroCodeServer()
@@ -210,7 +253,7 @@ class ZeroCodeService : Service() {
                     runtime.startTor()
                 }
                 if (isOpencodeInstalled()) {
-                    runtime.startOpencode(useTor = torOn)
+                    runtime.startOpencode(useTor = torOn, proxyMode = getProxyMode())
                 }
                 runtime.startZeroCodeServer()
             }
@@ -240,11 +283,15 @@ class ZeroCodeService : Service() {
 
                 setupProgressListener?.invoke("Шаг 3/3: Запуск сервисов...", false)
                 val torOn = isTorEnabled()
-                if (torOn && runtime.isTorInstalled() && !runtime.isTorRunning) {
-                    runtime.startTor()
+                if (torOn) {
+                    if (getProxyMode() == "warp" && runtime.isWarpInstalled() && !runtime.isWarpRunning) {
+                        runtime.startWarp()
+                    } else if (getProxyMode() == "tor" && runtime.isTorInstalled() && !runtime.isTorRunning) {
+                        runtime.startTor()
+                    }
                 }
                 if (isOpencodeInstalled() && !runtime.isOpencodeRunning) {
-                    runtime.startOpencode(useTor = torOn)
+                    runtime.startOpencode(useTor = torOn, proxyMode = getProxyMode())
                 }
                 if (!runtime.isServerRunning) {
                     runtime.startZeroCodeServer()

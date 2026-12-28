@@ -430,6 +430,50 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         }
+        fun syncProxyModeButtons() {
+            val mode = service?.getProxyMode()
+                ?: getSharedPreferences("zerocode_prefs", MODE_PRIVATE).getString("proxy_mode", "tor")
+                ?: "tor"
+            val isWarp = mode == "warp"
+            val pal = activePalette ?: ThemeManager.getActivePalette(this)
+            binding.btnProxyTor.backgroundTintList = ColorStateList.valueOf(if (!isWarp) pal.primary else pal.surfaceContainer)
+            binding.btnProxyTor.setTextColor(if (!isWarp) pal.onPrimary else pal.text)
+            binding.btnProxyWarp.backgroundTintList = ColorStateList.valueOf(if (isWarp) pal.primary else pal.surfaceContainer)
+            binding.btnProxyWarp.setTextColor(if (isWarp) pal.onPrimary else pal.text)
+            binding.btnSwapIp.text = if (isWarp) "Swap IP · WARP" else "Swap IP · Tor"
+        }
+        syncProxyModeButtons()
+        binding.btnProxyTor.setOnClickListener {
+            getSharedPreferences("zerocode_prefs", MODE_PRIVATE).edit().putString("proxy_mode", "tor").apply()
+            syncProxyModeButtons()
+            service?.setProxyMode("tor") { _, msg ->
+                runOnUiThread { Toast.makeText(this, msg, Toast.LENGTH_SHORT).show() }
+            }
+        }
+        binding.btnProxyWarp.setOnClickListener {
+            getSharedPreferences("zerocode_prefs", MODE_PRIVATE).edit().putString("proxy_mode", "warp").apply()
+            syncProxyModeButtons()
+            service?.setProxyMode("warp") { _, msg ->
+                runOnUiThread { Toast.makeText(this, msg, Toast.LENGTH_SHORT).show() }
+            }
+        }
+        binding.btnSwapIp.setOnLongClickListener {
+            val modes = arrayOf("Tor", "Cloudflare WARP")
+            val cur = if ((service?.getProxyMode() ?: "tor") == "warp") 1 else 0
+            MaterialAlertDialogBuilder(this)
+                .setTitle("Прокси для Swap IP")
+                .setSingleChoiceItems(modes, cur) { dlg, which ->
+                    val mode = if (which == 1) "warp" else "tor"
+                    getSharedPreferences("zerocode_prefs", MODE_PRIVATE).edit().putString("proxy_mode", mode).apply()
+                    syncProxyModeButtons()
+                    service?.setProxyMode(mode) { _, msg ->
+                        runOnUiThread { Toast.makeText(this, msg, Toast.LENGTH_SHORT).show() }
+                    }
+                    dlg.dismiss()
+                }
+                .show()
+            true
+        }
         binding.switchTor.setOnClickListener {
             val svc = service ?: return@setOnClickListener
             val target = binding.switchTor.isChecked
@@ -695,11 +739,22 @@ class MainActivity : AppCompatActivity() {
                 onDone = { sid ->
                     if (!sid.isNullOrBlank()) currentSessionId = sid
                     isStreaming = false
+                    val isEmptyReply = aiMsg.text.isBlank() && aiMsg.reasoning.isBlank() && aiMsg.tools.isEmpty()
                     runOnUiThread {
                         if (!isFinishing && !isDestroyed) {
                             binding.btnSend.setIconResource(R.drawable.ic_arrow_up)
-                            updateStatusPill("Готов", true)
-                            showMascotState(OctoState.HAPPY)
+                            if (isEmptyReply) {
+                                updateStatusPill("Пустой ответ", false)
+                                showMascotState(OctoState.IDLE)
+                                uiHandler.postDelayed({
+                                    if (!isFinishing && !isDestroyed && !isStreaming && currentSessionId != null) {
+                                        lifecycleScope.launch { syncActiveSessionFromServer() }
+                                    }
+                                }, 1200L)
+                            } else {
+                                updateStatusPill("Готов", true)
+                                showMascotState(OctoState.HAPPY)
+                            }
                             renderMessages()
                         }
                     }
@@ -935,8 +990,47 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun stripSystemPrefix(raw: String): String {
+        var s = raw
+        if (s.contains("<!--ZC_SYS_END-->")) {
+            s = s.substringAfter("<!--ZC_SYS_END-->").trimStart('\r', '\n')
+        }
+        val markers = listOf(
+            "[ZeroCode CLI для управления агентами и Tradeplace",
+            "[Системные промпты пользователя]:",
+            "[Доступные файлы Skills",
+            "[Auto-skill ВКЛЮЧЁН]:",
+            "[Доступные MCP-серверы",
+            "[ZeroCode UI]:",
+        )
+        if (markers.any { s.trimStart().startsWith(it) }) {
+            val blocks = s.split("\n\n")
+            val kept = mutableListOf<String>()
+            var skipping = true
+            for (b in blocks) {
+                val bs = b.trimStart()
+                if (skipping && (
+                        markers.any { bs.startsWith(it) } ||
+                        bs.startsWith("- ") ||
+                        bs.startsWith("### ") ||
+                        bs.contains("zc-agent") ||
+                        bs.contains("SKILL.md") ||
+                        bs.contains("mcp_request") ||
+                        bs.contains("[ZeroCode UI]:")
+                    )
+                ) {
+                    continue
+                }
+                skipping = false
+                kept.add(b)
+            }
+            if (kept.isNotEmpty()) s = kept.joinToString("\n\n").trim()
+        }
+        return s.ifBlank { raw }
+    }
+
     private fun buildTextBubble(content: String, isUser: Boolean): TextView = TextView(this).apply {
-        text = if (isUser) content else formatMarkdown(content)
+        text = if (isUser) stripSystemPrefix(content) else formatMarkdown(content)
         val pal = activePalette
         if (isUser && pal != null) {
             background = GradientDrawable().apply {
@@ -1152,7 +1246,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun buildDownloadFileRow(hostFile: java.io.File, lpath: String, pal: ThemePalette, expr: Boolean): View {
         val fname = java.io.File(lpath).name
-        val sizeStr = if (hostFile.isFile) " · ${humanFileSize(hostFile.length())}" else " · нет файла"
+        val sizeStr = if (hostFile.isFile) " · ${humanFileSize(hostFile.length())}" else ""
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -1239,13 +1333,17 @@ class MainActivity : AppCompatActivity() {
                 } catch (_: Throwable) {
                 }
             }
-            row.addView(buildDownloadFileRow(hostFile, lpath, pal, expr))
+            if (hostFile.isFile) {
+                row.addView(buildDownloadFileRow(hostFile, lpath, pal, expr))
+            }
         }
         for (m in fileRegex.findAll(text)) {
             val lpath = m.groupValues[1].trim()
             if (!seen.add(lpath)) continue
             val hostFile = java.io.File(rootfs, lpath.removePrefix("/"))
-            row.addView(buildDownloadFileRow(hostFile, lpath, pal, expr))
+            if (hostFile.isFile) {
+                row.addView(buildDownloadFileRow(hostFile, lpath, pal, expr))
+            }
         }
     }
 
@@ -1405,7 +1503,10 @@ class MainActivity : AppCompatActivity() {
                     val txt = if (msg.text.isNotBlank()) msg.text.trim() else "..."
                     row.addView(buildTextBubble(txt, isUser = isUser))
                     if (isUser && msg.text.isNotBlank()) {
-                        addInlineAttachmentsToRow(row, msg.text)
+                        val cleanUserText = stripSystemPrefix(msg.text)
+                        if (cleanUserText.isNotBlank()) {
+                            addInlineAttachmentsToRow(row, cleanUserText)
+                        }
                     }
                 }
             }

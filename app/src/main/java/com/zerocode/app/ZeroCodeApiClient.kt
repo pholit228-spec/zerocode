@@ -437,6 +437,7 @@ object ZeroCodeApiClient {
                 return
             }
 
+            var gotDone = false
             BufferedReader(InputStreamReader(conn.inputStream, Charsets.UTF_8)).use { reader ->
                 var eventName = ""
                 val dataBuf = StringBuilder()
@@ -460,8 +461,12 @@ object ZeroCodeApiClient {
                                             val tn = obj.optString("name").ifBlank { obj.optString("tool") }
                                             if (tn.isNotBlank()) onTool(tn)
                                         }
-                                        "error" -> onError(obj.optString("error", "Ошибка модели"))
+                                        "error" -> {
+                                            onError(obj.optString("error", "Ошибка модели"))
+                                            return
+                                        }
                                         "done" -> {
+                                            gotDone = true
                                             val sid = obj.optString("session_id").takeIf { it.isNotBlank() }
                                             val finalText = obj.optString("text")
                                             if (finalText.isNotEmpty()) onDelta(finalText)
@@ -477,7 +482,11 @@ object ZeroCodeApiClient {
                     }
                 }
             }
-            onDone(null)
+            if (!isCancelled() && !gotDone) {
+                onError("Поток ответа оборвался до завершения")
+            } else {
+                onDone(null)
+            }
         } catch (e: Throwable) {
             if (!isCancelled()) {
                 onError(e.message ?: "Ошибка соединения")

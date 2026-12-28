@@ -58,6 +58,15 @@ class LinuxRuntimeManager(
     var lastTorError: String = ""
 
     @Volatile
+    var warpProcess: Process? = null
+
+    @Volatile
+    var isWarpRunning: Boolean = false
+
+    @Volatile
+    var lastWarpError: String = ""
+
+    @Volatile
     var isInstallingOpencode: Boolean = false
 
     companion object {
@@ -65,6 +74,7 @@ class LinuxRuntimeManager(
         const val ZEROCODE_PORT = 8787
         const val TOR_SOCKS_PORT = 9050
         const val TOR_CONTROL_PORT = 9051
+        const val WARP_SOCKS_PORT = 40000
         const val UBUNTU_BASE_INDEX = "https://cdimage.ubuntu.com/ubuntu-base/releases/noble/release/"
         const val INSTALL_OPENCODE_CMD = "curl -fsSL https://opencode.ai/install | bash"
     }
@@ -739,18 +749,95 @@ class LinuxRuntimeManager(
         }
     }
 
-    suspend fun startOpencode(useTor: Boolean = false) = withContext(Dispatchers.IO) {
+    fun isWarpInstalled(): Boolean {
+        return File(rootfsDir, "usr/local/bin/wireproxy").exists() &&
+            File(rootfsDir, "usr/local/bin/wgcf").exists()
+    }
+
+    suspend fun installWarp(): Int = withContext(Dispatchers.IO) {
+        val arch = ubuntuArch()
+        val wgcfArch = if (arch == "amd64") "amd64" else "arm64"
+        onLog("[warp] Installing wgcf + wireproxy ($wgcfArch) inside Ubuntu...")
+        runCommand(
+            "set -euo pipefail; mkdir -p /root/.warp /usr/local/bin; " +
+                "curl -fsSL https://github.com/ViRb3/wgcf/releases/latest/download/wgcf_2.2.22_linux_${wgcfArch} -o /usr/local/bin/wgcf 2>/dev/null || " +
+                "curl -fsSL https://github.com/ViRb3/wgcf/releases/download/v2.2.22/wgcf_2.2.22_linux_${wgcfArch} -o /usr/local/bin/wgcf; " +
+                "chmod +x /usr/local/bin/wgcf; " +
+                "curl -fsSL https://github.com/whyvl/wireproxy/releases/latest/download/wireproxy_linux_${wgcfArch}.tar.gz -o /tmp/wireproxy.tar.gz && " +
+                "tar -xzf /tmp/wireproxy.tar.gz -C /usr/local/bin wireproxy && chmod +x /usr/local/bin/wireproxy && rm -f /tmp/wireproxy.tar.gz; " +
+                "cd /root/.warp && (test -f wgcf-account.toml || wgcf register --accept-tos) && wgcf generate"
+        )
+    }
+
+    suspend fun startWarp() = withContext(Dispatchers.IO) {
+        stopWarp()
+        lastWarpError = ""
+        if (!isWarpInstalled()) {
+            lastWarpError = "Cloudflare WARP (wgcf/wireproxy) не установлен"
+            onLog("[warp] Not installed yet")
+            return@withContext
+        }
+        try {
+            val warpDir = File(rootfsDir, "root/.warp")
+            warpDir.mkdirs()
+            val profile = File(warpDir, "wgcf-profile.conf")
+            if (!profile.exists()) {
+                onLog("[warp] Generating WARP profile...")
+                runCommand("cd /root/.warp && (test -f wgcf-account.toml || wgcf register --accept-tos) && wgcf generate")
+            }
+            if (!profile.exists()) {
+                lastWarpError = "Не удалось создать профиль wgcf"
+                return@withContext
+            }
+            val cfgText = profile.readText() + "\n[Socks5]\nBindAddress = 127.0.0.1:$WARP_SOCKS_PORT\n"
+            File(warpDir, "wireproxy.conf").writeText(cfgText)
+            onLog("[warp] Starting wireproxy SOCKS5 on 127.0.0.1:$WARP_SOCKS_PORT...")
+            val proc = buildShellProcessBuilder("exec /usr/local/bin/wireproxy -c /root/.warp/wireproxy.conf").start()
+            warpProcess = proc
+            isWarpRunning = true
+            streamProcessLogs(proc, "[warp] ") {
+                isWarpRunning = false
+            }
+        } catch (e: Throwable) {
+            isWarpRunning = false
+            lastWarpError = e.message ?: "Ошибка запуска WARP"
+            onLog("[warp][error] ${e.message}")
+        }
+    }
+
+    fun stopWarp() {
+        killProc(warpProcess)
+        warpProcess = null
+        isWarpRunning = false
+    }
+
+    suspend fun swapWarpIp(): Pair<Boolean, String> = withContext(Dispatchers.IO) {
+        if (!isWarpInstalled()) {
+            return@withContext false to "WARP не установлен"
+        }
+        onLog("[warp] Refreshing WARP identity/key for new IP...")
+        stopWarp()
+        val code = runCommand("cd /root/.warp && rm -f wgcf-account.toml wgcf-profile.conf wireproxy.conf && wgcf register --accept-tos && wgcf generate")
+        if (code != 0) {
+            return@withContext false to "Не удалось обновить профиль WARP (см. логи)"
+        }
+        startWarp()
+        return@withContext true to "Cloudflare WARP IP обновлён"
+    }
+
+    suspend fun startOpencode(useTor: Boolean = false, proxyMode: String = "tor") = withContext(Dispatchers.IO) {
         stopOpencode()
-        val mode = if (useTor) "via Tor SOCKS5" else "direct"
+        val port = if (proxyMode == "warp") WARP_SOCKS_PORT else TOR_SOCKS_PORT
+        val mode = if (useTor) "via ${if (proxyMode == "warp") "Cloudflare WARP" else "Tor"} SOCKS5 ($port)" else "direct"
         onLog("[opencode] Starting opencode serve on 127.0.0.1:$OPENCODE_PORT ($mode)...")
         val proxyPrefix = if (useTor) {
-            "export HTTP_PROXY=socks5h://127.0.0.1:$TOR_SOCKS_PORT " +
-                "HTTPS_PROXY=socks5h://127.0.0.1:$TOR_SOCKS_PORT " +
-                "ALL_PROXY=socks5h://127.0.0.1:$TOR_SOCKS_PORT " +
+            "export HTTP_PROXY=socks5h://127.0.0.1:$port " +
+                "HTTPS_PROXY=socks5h://127.0.0.1:$port " +
+                "ALL_PROXY=socks5h://127.0.0.1:$port " +
                 "NO_PROXY=127.0.0.1,localhost " +
-                "http_proxy=socks5h://127.0.0.1:$TOR_SOCKS_PORT " +
-                "https_proxy=socks5h://127.0.0.1:$TOR_SOCKS_PORT " +
-                "all_proxy=socks5h://127.0.0.1:$TOR_SOCKS_PORT " +
+                "http_proxy=socks5h://127.0.0.1:$port " +
+                "https_proxy=socks5h://127.0.0.1:$port " +
+                "all_proxy=socks5h://127.0.0.1:$port " +
                 "no_proxy=127.0.0.1,localhost; "
         } else ""
         try {
@@ -836,5 +923,6 @@ class LinuxRuntimeManager(
         stopOpencode()
         stopZeroCodeServer()
         stopTor()
+        stopWarp()
     }
 }

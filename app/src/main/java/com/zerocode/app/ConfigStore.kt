@@ -40,6 +40,7 @@ object ConfigStore {
 
         val appObj = JSONObject().apply {
             put("tor_enabled", ap.getBoolean("tor_enabled", false))
+            put("proxy_mode", ap.getString("proxy_mode", "tor") ?: "tor")
             ap.getString("last_model_id", null)?.let { put("last_model_id", it) }
             ap.getString("last_model_label", null)?.let { put("last_model_label", it) }
             ap.getString("last_reasoning", null)?.let { put("last_reasoning", it) }
@@ -73,6 +74,7 @@ object ConfigStore {
             val ap = context.getSharedPreferences(APP_PREFS, Context.MODE_PRIVATE).edit()
             json.optJSONObject("app")?.let { a ->
                 if (a.has("tor_enabled")) ap.putBoolean("tor_enabled", a.optBoolean("tor_enabled", false))
+                if (a.has("proxy_mode")) ap.putString("proxy_mode", a.optString("proxy_mode", "tor"))
                 if (a.has("last_model_id")) ap.putString("last_model_id", a.optString("last_model_id"))
                 if (a.has("last_model_label")) ap.putString("last_model_label", a.optString("last_model_label"))
                 if (a.has("last_reasoning")) ap.putString("last_reasoning", a.optString("last_reasoning"))

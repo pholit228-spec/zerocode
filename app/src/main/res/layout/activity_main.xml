@@ -693,6 +693,38 @@
                             app:backgroundTint="@color/m3_secondary_container"
                             app:cornerRadius="22dp" />
 
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginBottom="8dp"
+                            android:orientation="horizontal">
+
+                            <com.google.android.material.button.MaterialButton
+                                android:id="@+id/btnProxyTor"
+                                style="@style/Widget.Material3.Button.TonalButton"
+                                android:layout_width="0dp"
+                                android:layout_height="36dp"
+                                android:layout_marginEnd="6dp"
+                                android:layout_weight="1"
+                                android:insetTop="0dp"
+                                android:insetBottom="0dp"
+                                android:text="Tor"
+                                android:textSize="12sp"
+                                app:cornerRadius="18dp" />
+
+                            <com.google.android.material.button.MaterialButton
+                                android:id="@+id/btnProxyWarp"
+                                style="@style/Widget.Material3.Button.TonalButton"
+                                android:layout_width="0dp"
+                                android:layout_height="36dp"
+                                android:layout_weight="1"
+                                android:insetTop="0dp"
+                                android:insetBottom="0dp"
+                                android:text="Cloudflare WARP"
+                                android:textSize="12sp"
+                                app:cornerRadius="18dp" />
+                        </LinearLayout>
+
                         <com.google.android.material.materialswitch.MaterialSwitch
                             android:id="@+id/switchTor"
                             android:layout_width="match_parent"
