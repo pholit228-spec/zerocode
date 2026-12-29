@@ -69,6 +69,15 @@ class LinuxRuntimeManager(
     @Volatile
     var isInstallingOpencode: Boolean = false
 
+    private val serverProcLock = Any()
+    private val opencodeProcLock = Any()
+
+    @Volatile
+    private var adoptedOpencodeGen: Int = 0
+
+    @Volatile
+    private var adoptedServerGen: Int = 0
+
     companion object {
         const val OPENCODE_PORT = 4096
         const val ZEROCODE_PORT = 8787
@@ -692,7 +701,7 @@ class LinuxRuntimeManager(
                     }
                 } catch (_: Exception) {
                 } finally {
-                    isTorRunning = false
+                    if (torProcess === proc) isTorRunning = false
                 }
             }.apply {
                 isDaemon = true
@@ -796,7 +805,10 @@ class LinuxRuntimeManager(
             warpProcess = proc
             isWarpRunning = true
             streamProcessLogs(proc, "[warp] ") {
-                isWarpRunning = false
+                if (warpProcess === proc) {
+                    warpProcess = null
+                    isWarpRunning = false
+                }
             }
         } catch (e: Throwable) {
             isWarpRunning = false
@@ -825,59 +837,210 @@ class LinuxRuntimeManager(
         return@withContext true to "Cloudflare WARP IP обновлён"
     }
 
-    suspend fun startOpencode(useTor: Boolean = false, proxyMode: String = "tor") = withContext(Dispatchers.IO) {
-        stopOpencode()
-        val port = if (proxyMode == "warp") WARP_SOCKS_PORT else TOR_SOCKS_PORT
-        val mode = if (useTor) "via ${if (proxyMode == "warp") "Cloudflare WARP" else "Tor"} SOCKS5 ($port)" else "direct"
-        onLog("[opencode] Starting opencode serve on 127.0.0.1:$OPENCODE_PORT ($mode)...")
-        val proxyPrefix = if (useTor) {
-            "export HTTP_PROXY=socks5h://127.0.0.1:$port " +
-                "HTTPS_PROXY=socks5h://127.0.0.1:$port " +
-                "ALL_PROXY=socks5h://127.0.0.1:$port " +
-                "NO_PROXY=127.0.0.1,localhost " +
-                "http_proxy=socks5h://127.0.0.1:$port " +
-                "https_proxy=socks5h://127.0.0.1:$port " +
-                "all_proxy=socks5h://127.0.0.1:$port " +
-                "no_proxy=127.0.0.1,localhost; "
-        } else ""
-        try {
-            val proc = buildShellProcessBuilder(
-                "${proxyPrefix}exec opencode serve --hostname 127.0.0.1 --port $OPENCODE_PORT"
-            ).start()
-            opencodeProcess = proc
-            isOpencodeRunning = true
-            streamProcessLogs(proc, "[opencode] ") {
-                isOpencodeRunning = false
+    private fun isPortListening(port: Int): Boolean {
+        return try {
+            Socket().use { s ->
+                s.connect(InetSocketAddress("127.0.0.1", port), 300)
+                true
             }
-        } catch (e: Throwable) {
-            isOpencodeRunning = false
-            onLog("[opencode][error] ${e.message}")
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    private fun waitForPortClosed(port: Int, timeoutMs: Long): Boolean {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (System.currentTimeMillis() < deadline) {
+            if (!isPortListening(port)) return true
+            try {
+                Thread.sleep(150)
+            } catch (_: InterruptedException) {
+                break
+            }
+        }
+        return !isPortListening(port)
+    }
+
+    private fun httpProbe(urlStr: String, authBasic: String? = null, timeoutMs: Int = 1500): Boolean {
+        var conn: HttpURLConnection? = null
+        return try {
+            conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = timeoutMs
+                readTimeout = timeoutMs
+                instanceFollowRedirects = false
+                setRequestProperty("Accept", "application/json")
+                if (authBasic != null) setRequestProperty("Authorization", "Basic $authBasic")
+            }
+            val code = conn.responseCode
+            if (code in 200..299) {
+                try {
+                    conn.inputStream?.use { it.readBytes() }
+                } catch (_: Throwable) {
+                }
+                true
+            } else {
+                false
+            }
+        } catch (_: Throwable) {
+            false
+        } finally {
+            try {
+                conn?.disconnect()
+            } catch (_: Throwable) {
+            }
+        }
+    }
+
+    private fun isZeroCodeHealthy(): Boolean =
+        httpProbe("http://127.0.0.1:$ZEROCODE_PORT/api/health", timeoutMs = 1200)
+
+    private fun isOpencodeHealthy(): Boolean {
+        val auth = android.util.Base64.encodeToString(
+            "opencode:zerocode".toByteArray(Charsets.UTF_8),
+            android.util.Base64.NO_WRAP,
+        )
+        return httpProbe("http://127.0.0.1:$OPENCODE_PORT/api/info", auth, timeoutMs = 1200)
+    }
+
+    private fun monitorAdoptedOpencode(gen: Int) {
+        Thread {
+            while (adoptedOpencodeGen == gen && isOpencodeRunning) {
+                try {
+                    Thread.sleep(2500)
+                } catch (_: InterruptedException) {
+                    break
+                }
+                if (adoptedOpencodeGen != gen) break
+                if (!isOpencodeHealthy()) {
+                    if (adoptedOpencodeGen == gen) {
+                        isOpencodeRunning = false
+                        onLog("[opencode] Внешний экземпляр OpenCode остановился")
+                    }
+                    break
+                }
+            }
+        }.apply {
+            isDaemon = true
+            start()
+        }
+    }
+
+    private fun monitorAdoptedServer(gen: Int) {
+        Thread {
+            while (adoptedServerGen == gen && isServerRunning) {
+                try {
+                    Thread.sleep(2500)
+                } catch (_: InterruptedException) {
+                    break
+                }
+                if (adoptedServerGen != gen) break
+                if (!isZeroCodeHealthy()) {
+                    if (adoptedServerGen == gen) {
+                        isServerRunning = false
+                        onLog("[server] Внешний экземпляр server.py остановился")
+                    }
+                    break
+                }
+            }
+        }.apply {
+            isDaemon = true
+            start()
+        }
+    }
+
+    suspend fun startOpencode(useTor: Boolean = false, proxyMode: String = "tor") = withContext(Dispatchers.IO) {
+        synchronized(opencodeProcLock) {
+            stopOpencodeLocked()
+            val gen = adoptedOpencodeGen
+            if (isPortListening(OPENCODE_PORT)) {
+                if (waitForPortClosed(OPENCODE_PORT, 4500)) {
+                    // Port released by our previous process; continue to launch fresh.
+                } else if (isOpencodeHealthy()) {
+                    onLog("[opencode] Reusing already running OpenCode on 127.0.0.1:$OPENCODE_PORT")
+                    isOpencodeRunning = true
+                    monitorAdoptedOpencode(gen)
+                    return@withContext
+                } else {
+                    onLog("[opencode][warn] Порт $OPENCODE_PORT занят, ждём освобождения...")
+                    waitForPortClosed(OPENCODE_PORT, 5000)
+                }
+            }
+            val port = if (proxyMode == "warp") WARP_SOCKS_PORT else TOR_SOCKS_PORT
+            val mode = if (useTor) "via ${if (proxyMode == "warp") "Cloudflare WARP" else "Tor"} SOCKS5 ($port)" else "direct"
+            onLog("[opencode] Starting opencode serve on 127.0.0.1:$OPENCODE_PORT ($mode)...")
+            val proxyPrefix = if (useTor) {
+                "export HTTP_PROXY=socks5h://127.0.0.1:$port " +
+                    "HTTPS_PROXY=socks5h://127.0.0.1:$port " +
+                    "ALL_PROXY=socks5h://127.0.0.1:$port " +
+                    "NO_PROXY=127.0.0.1,localhost " +
+                    "http_proxy=socks5h://127.0.0.1:$port " +
+                    "https_proxy=socks5h://127.0.0.1:$port " +
+                    "all_proxy=socks5h://127.0.0.1:$port " +
+                    "no_proxy=127.0.0.1,localhost; "
+            } else ""
+            try {
+                val proc = buildShellProcessBuilder(
+                    "${proxyPrefix}exec opencode serve --hostname 127.0.0.1 --port $OPENCODE_PORT"
+                ).start()
+                opencodeProcess = proc
+                isOpencodeRunning = true
+                streamProcessLogs(proc, "[opencode] ") {
+                    if (opencodeProcess === proc) {
+                        opencodeProcess = null
+                        isOpencodeRunning = false
+                    }
+                }
+            } catch (e: Throwable) {
+                isOpencodeRunning = false
+                onLog("[opencode][error] ${e.message}")
+            }
         }
     }
 
     suspend fun startZeroCodeServer() = withContext(Dispatchers.IO) {
-        stopZeroCodeServer()
         extractBundledAssets()
-        onStatus("Запуск server.py...", false)
-        onLog("[server] Starting ZeroCode server.py on 127.0.0.1:$ZEROCODE_PORT...")
-        val cmd = if (getProotBinary() != null && isRootfsInstalled()) {
-            "exec python3 /root/zerocode/server.py"
-        } else {
-            "python3 ${File(fallbackZerocodeDir, "server.py").absolutePath}"
-        }
-        try {
-            val proc = buildShellProcessBuilder(cmd).start()
-            serverProcess = proc
-            isServerRunning = true
-            onStatus("ZeroCode работает", true)
-            streamProcessLogs(proc, "[server] ") {
-                isServerRunning = false
-                onStatus("Server остановлен", false)
+        synchronized(serverProcLock) {
+            stopZeroCodeServerLocked()
+            val gen = adoptedServerGen
+            onStatus("Запуск server.py...", false)
+            if (isPortListening(ZEROCODE_PORT)) {
+                if (waitForPortClosed(ZEROCODE_PORT, 4500)) {
+                    // Port released by our previous process.
+                } else if (isZeroCodeHealthy()) {
+                    onLog("[server] Reusing already running server.py on 127.0.0.1:$ZEROCODE_PORT")
+                    isServerRunning = true
+                    onStatus("ZeroCode работает", true)
+                    monitorAdoptedServer(gen)
+                    return@withContext
+                } else {
+                    onLog("[server][warn] Порт $ZEROCODE_PORT всё ещё занят, пробуем запустить заново...")
+                    waitForPortClosed(ZEROCODE_PORT, 5000)
+                }
             }
-        } catch (e: Throwable) {
-            isServerRunning = false
-            onStatus("Ошибка запуска", false)
-            onLog("[server][error] ${e.message}")
+            onLog("[server] Starting ZeroCode server.py on 127.0.0.1:$ZEROCODE_PORT...")
+            val cmd = if (getProotBinary() != null && isRootfsInstalled()) {
+                "exec python3 /root/zerocode/server.py"
+            } else {
+                "python3 ${File(fallbackZerocodeDir, "server.py").absolutePath}"
+            }
+            try {
+                val proc = buildShellProcessBuilder(cmd).start()
+                serverProcess = proc
+                isServerRunning = true
+                onStatus("ZeroCode работает", true)
+                streamProcessLogs(proc, "[server] ") {
+                    if (serverProcess === proc) {
+                        serverProcess = null
+                        isServerRunning = false
+                        onStatus("Server остановлен", false)
+                    }
+                }
+            } catch (e: Throwable) {
+                isServerRunning = false
+                onStatus("Ошибка запуска", false)
+                onLog("[server][error] ${e.message}")
+            }
         }
     }
 
@@ -905,18 +1068,44 @@ class LinuxRuntimeManager(
             }
         } catch (_: Exception) {
         }
+        try {
+            if (!p.waitFor(1200, java.util.concurrent.TimeUnit.MILLISECONDS)) {
+                try {
+                    p.destroyForcibly()
+                } catch (_: Exception) {
+                }
+                p.waitFor(800, java.util.concurrent.TimeUnit.MILLISECONDS)
+            }
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun stopOpencodeLocked() {
+        adoptedOpencodeGen++
+        val p = opencodeProcess
+        opencodeProcess = null
+        isOpencodeRunning = false
+        killProc(p)
     }
 
     fun stopOpencode() {
-        killProc(opencodeProcess)
-        opencodeProcess = null
-        isOpencodeRunning = false
+        synchronized(opencodeProcLock) {
+            stopOpencodeLocked()
+        }
+    }
+
+    private fun stopZeroCodeServerLocked() {
+        adoptedServerGen++
+        val p = serverProcess
+        serverProcess = null
+        isServerRunning = false
+        killProc(p)
     }
 
     fun stopZeroCodeServer() {
-        killProc(serverProcess)
-        serverProcess = null
-        isServerRunning = false
+        synchronized(serverProcLock) {
+            stopZeroCodeServerLocked()
+        }
     }
 
     fun stopAll() {

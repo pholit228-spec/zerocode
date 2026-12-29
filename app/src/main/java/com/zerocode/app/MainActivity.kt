@@ -73,9 +73,26 @@ class MainActivity : AppCompatActivity() {
     private val renderRunnable = Runnable {
         renderPending = false
         if (!isFinishing && !isDestroyed) {
-            renderMessages(forceScroll = false)
+            renderMessages(forceScroll = false, incremental = true)
         }
     }
+    private var renderedCount = -1
+    private var renderedLastSig: String? = null
+
+    private var agentsRefreshing = false
+    private var agentsSig: String? = null
+    private var tradeplaceRefreshing = false
+    private var tradeplaceSig: String? = null
+    private var skillsRefreshing = false
+    private var skillsSig: String? = null
+    private var customModelsRefreshing = false
+    private var customModelsSig: String? = null
+    private var mcpRefreshing = false
+    private var mcpSig: String? = null
+    private var promptsRefreshing = false
+    private var promptsSig: String? = null
+    private var sessionsRefreshing = false
+    private var sessionsSig: String? = null
 
     @Volatile
     private var isStreaming = false
@@ -1354,11 +1371,148 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun renderMessages(forceScroll: Boolean = true) {
+    private fun messageRowSig(msg: ChatMessage): String =
+        if (msg.role == "user") "u\u0001${msg.text}"
+        else "a\u0001${msg.text}\u0001${msg.reasoning}\u0001${msg.tools.joinToString(",")}\u0001$isStreaming"
+
+    private fun buildMessageRow(idx: Int, msg: ChatMessage): LinearLayout? {
+        val lastIdx = messages.lastIndex
+        val isUser = msg.role == "user"
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = if (isUser) Gravity.END else Gravity.START
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            ).apply { bottomMargin = dp(10) }
+        }
+
+        if (!isUser && msg.reasoning.isNotBlank()) {
+            val isOpen = expandedReasoning.contains(idx)
+            val rBox = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.RECTANGLE
+                    cornerRadius = dp(14).toFloat()
+                    setColor(activePalette?.reasoningBg ?: ContextCompat.getColor(this@MainActivity, R.color.m3_surface_container))
+                }
+                setPadding(dp(12), dp(8), dp(12), dp(8))
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                ).apply { bottomMargin = dp(6) }
+            }
+            val rText = TextView(this).apply {
+                text = msg.reasoning.trim()
+                setTextColor(activePalette?.textSecondary ?: ContextCompat.getColor(this@MainActivity, R.color.m3_text_secondary))
+                textSize = 12f
+                setPadding(0, dp(6), 0, 0)
+                setTextIsSelectable(true)
+                visibility = if (isOpen) View.VISIBLE else View.GONE
+            }
+            val rHeader = TextView(this).apply {
+                text = if (isOpen) "▾ Рассуждение (нажмите, чтобы свернуть)" else "▸ Рассуждение (нажмите, чтобы раскрыть)"
+                setTextColor(activePalette?.primary ?: ContextCompat.getColor(this@MainActivity, R.color.m3_primary))
+                textSize = 12f
+                setTypeface(null, Typeface.BOLD)
+                setOnClickListener {
+                    val nowOpen = !expandedReasoning.contains(idx)
+                    if (nowOpen) expandedReasoning.add(idx) else expandedReasoning.remove(idx)
+                    rText.visibility = if (nowOpen) View.VISIBLE else View.GONE
+                    text = if (nowOpen) "▾ Рассуждение (нажмите, чтобы свернуть)" else "▸ Рассуждение (нажмите, чтобы раскрыть)"
+                }
+            }
+            rBox.addView(rHeader)
+            rBox.addView(rText)
+            row.addView(rBox)
+        }
+
+        if (!isUser && msg.tools.isNotEmpty()) {
+            val tRow = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                ).apply { bottomMargin = dp(6) }
+            }
+            for (tName in msg.tools.takeLast(6)) {
+                tRow.addView(TextView(this).apply {
+                    text = tName
+                    background = ContextCompat.getDrawable(this@MainActivity, R.drawable.bg_pill)
+                    setTextColor(ContextCompat.getColor(this@MainActivity, R.color.m3_on_secondary_container))
+                    textSize = 11f
+                    setPadding(dp(10), dp(3), dp(10), dp(3))
+                    layoutParams = LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ).apply { marginEnd = dp(6) }
+                })
+            }
+            row.addView(tRow)
+        }
+
+        val showBubble = msg.text.isNotBlank() ||
+            (!isUser && isStreaming && idx == lastIdx && msg.reasoning.isBlank() && msg.tools.isEmpty())
+
+        if (showBubble) {
+            if (!isUser && msg.text.isNotBlank()) {
+                val widgetViews = extractWidgetsFromText(msg.text)
+                val displayText = stripWidgetBlocksForText(msg.text)
+                if (displayText.isNotBlank()) {
+                    row.addView(buildTextBubble(displayText, isUser = false))
+                }
+                for ((lang, code) in widgetViews) {
+                    row.addView(buildInteractiveWidgetCard(lang, code))
+                }
+                addInlineAttachmentsToRow(row, msg.text)
+            } else {
+                val txt = if (msg.text.isNotBlank()) msg.text.trim() else "..."
+                row.addView(buildTextBubble(txt, isUser = isUser))
+                if (isUser && msg.text.isNotBlank()) {
+                    val cleanUserText = stripSystemPrefix(msg.text)
+                    if (cleanUserText.isNotBlank()) {
+                        addInlineAttachmentsToRow(row, cleanUserText)
+                    }
+                }
+            }
+        }
+
+        return if (row.childCount > 0) row else null
+    }
+
+    private fun renderMessages(forceScroll: Boolean = true, incremental: Boolean = false) {
         val shouldStickBottom = forceScroll || isNearBottom()
         val prevScrollY = binding.chatScroll.scrollY
         val list = binding.chatList
+
+        val lastSig = if (messages.isNotEmpty()) messageRowSig(messages.last()) else null
+        if (incremental && messages.isNotEmpty() && renderedCount == messages.size &&
+            list.childCount == messages.size && lastSig != null
+        ) {
+            if (lastSig == renderedLastSig) {
+                if (shouldStickBottom) {
+                    binding.chatScroll.post { binding.chatScroll.fullScroll(View.FOCUS_DOWN) }
+                }
+                return
+            }
+            val idx = messages.lastIndex
+            val newRow = buildMessageRow(idx, messages[idx])
+            if (newRow != null) {
+                list.removeViewAt(list.childCount - 1)
+                list.addView(newRow)
+                renderedLastSig = lastSig
+                if (shouldStickBottom) {
+                    binding.chatScroll.post { binding.chatScroll.fullScroll(View.FOCUS_DOWN) }
+                } else {
+                    binding.chatScroll.post { binding.chatScroll.scrollTo(0, prevScrollY) }
+                }
+                return
+            }
+        }
+
         list.removeAllViews()
+        renderedCount = messages.size
+        renderedLastSig = lastSig
 
         if (messages.isEmpty()) {
             val card = LinearLayout(this).apply {
@@ -1416,111 +1570,9 @@ class MainActivity : AppCompatActivity() {
             return
         }
 
-        val lastIdx = messages.lastIndex
         for ((idx, msg) in messages.withIndex()) {
-            val isUser = msg.role == "user"
-            val row = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                gravity = if (isUser) Gravity.END else Gravity.START
-                layoutParams = LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.WRAP_CONTENT,
-                ).apply { bottomMargin = dp(10) }
-            }
-
-            if (!isUser && msg.reasoning.isNotBlank()) {
-                val isOpen = expandedReasoning.contains(idx)
-                val rBox = LinearLayout(this).apply {
-                    orientation = LinearLayout.VERTICAL
-                    background = GradientDrawable().apply {
-                        shape = GradientDrawable.RECTANGLE
-                        cornerRadius = dp(14).toFloat()
-                        setColor(activePalette?.reasoningBg ?: ContextCompat.getColor(this@MainActivity, R.color.m3_surface_container))
-                    }
-                    setPadding(dp(12), dp(8), dp(12), dp(8))
-                    layoutParams = LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT,
-                        ViewGroup.LayoutParams.WRAP_CONTENT,
-                    ).apply { bottomMargin = dp(6) }
-                }
-                val rText = TextView(this).apply {
-                    text = msg.reasoning.trim()
-                    setTextColor(activePalette?.textSecondary ?: ContextCompat.getColor(this@MainActivity, R.color.m3_text_secondary))
-                    textSize = 12f
-                    setPadding(0, dp(6), 0, 0)
-                    setTextIsSelectable(true)
-                    visibility = if (isOpen) View.VISIBLE else View.GONE
-                }
-                val rHeader = TextView(this).apply {
-                    text = if (isOpen) "▾ Рассуждение (нажмите, чтобы свернуть)" else "▸ Рассуждение (нажмите, чтобы раскрыть)"
-                    setTextColor(activePalette?.primary ?: ContextCompat.getColor(this@MainActivity, R.color.m3_primary))
-                    textSize = 12f
-                    setTypeface(null, Typeface.BOLD)
-                    setOnClickListener {
-                        val nowOpen = !expandedReasoning.contains(idx)
-                        if (nowOpen) expandedReasoning.add(idx) else expandedReasoning.remove(idx)
-                        rText.visibility = if (nowOpen) View.VISIBLE else View.GONE
-                        text = if (nowOpen) "▾ Рассуждение (нажмите, чтобы свернуть)" else "▸ Рассуждение (нажмите, чтобы раскрыть)"
-                    }
-                }
-                rBox.addView(rHeader)
-                rBox.addView(rText)
-                row.addView(rBox)
-            }
-
-            if (!isUser && msg.tools.isNotEmpty()) {
-                val tRow = LinearLayout(this).apply {
-                    orientation = LinearLayout.HORIZONTAL
-                    layoutParams = LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.WRAP_CONTENT,
-                        ViewGroup.LayoutParams.WRAP_CONTENT,
-                    ).apply { bottomMargin = dp(6) }
-                }
-                for (tName in msg.tools.takeLast(6)) {
-                    tRow.addView(TextView(this).apply {
-                        text = tName
-                        background = ContextCompat.getDrawable(this@MainActivity, R.drawable.bg_pill)
-                        setTextColor(ContextCompat.getColor(this@MainActivity, R.color.m3_on_secondary_container))
-                        textSize = 11f
-                        setPadding(dp(10), dp(3), dp(10), dp(3))
-                        layoutParams = LinearLayout.LayoutParams(
-                            ViewGroup.LayoutParams.WRAP_CONTENT,
-                            ViewGroup.LayoutParams.WRAP_CONTENT,
-                        ).apply { marginEnd = dp(6) }
-                    })
-                }
-                row.addView(tRow)
-            }
-
-            val showBubble = msg.text.isNotBlank() ||
-                (!isUser && isStreaming && idx == lastIdx && msg.reasoning.isBlank() && msg.tools.isEmpty())
-
-            if (showBubble) {
-                if (!isUser && msg.text.isNotBlank()) {
-                    val widgetViews = extractWidgetsFromText(msg.text)
-                    val displayText = stripWidgetBlocksForText(msg.text)
-                    if (displayText.isNotBlank()) {
-                        row.addView(buildTextBubble(displayText, isUser = false))
-                    }
-                    for ((lang, code) in widgetViews) {
-                        row.addView(buildInteractiveWidgetCard(lang, code))
-                    }
-                    addInlineAttachmentsToRow(row, msg.text)
-                } else {
-                    val txt = if (msg.text.isNotBlank()) msg.text.trim() else "..."
-                    row.addView(buildTextBubble(txt, isUser = isUser))
-                    if (isUser && msg.text.isNotBlank()) {
-                        val cleanUserText = stripSystemPrefix(msg.text)
-                        if (cleanUserText.isNotBlank()) {
-                            addInlineAttachmentsToRow(row, cleanUserText)
-                        }
-                    }
-                }
-            }
-
-            if (row.childCount > 0) {
-                list.addView(row)
-            }
+            val row = buildMessageRow(idx, msg) ?: continue
+            list.addView(row)
         }
 
         if (shouldStickBottom) {
@@ -1557,142 +1609,151 @@ class MainActivity : AppCompatActivity() {
     }
 
     private suspend fun refreshAgents() {
-        val agents = ZeroCodeApiClient.listAgents()
-        withContext(Dispatchers.Main) {
-            if (isFinishing || isDestroyed) return@withContext
-            val pal = activePalette ?: ThemeManager.getActivePalette(this@MainActivity)
-            val expr = ThemeManager.isExpressive(this@MainActivity)
-            val container = binding.agentsList
-            container.removeAllViews()
-            if (agents.isEmpty()) {
-                container.addView(emptyCard("Агенты пока не загружены. Подождите подключения к серверу."))
-                return@withContext
-            }
-            for (ag in agents) {
-                val card = LinearLayout(this@MainActivity).apply {
-                    orientation = LinearLayout.VERTICAL
-                    background = makeThemedCardBg(pal, expr)
-                    setPadding(dp(16), dp(14), dp(16), dp(14))
-                    layoutParams = LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT,
-                        ViewGroup.LayoutParams.WRAP_CONTENT,
-                    ).apply { bottomMargin = dp(12) }
+        if (agentsRefreshing) return
+        agentsRefreshing = true
+        try {
+            val agents = ZeroCodeApiClient.listAgents()
+            withContext(Dispatchers.Main) {
+                if (isFinishing || isDestroyed) return@withContext
+                val sig = agents.joinToString("\u0002") { "${it.id}\u0001${it.name}\u0001${it.role}\u0001${it.status}\u0001${it.error}\u0001${it.lastOutput}\u0001${it.lastTask}\u0001${it.model}\u0001${it.systemPrompt}" }
+                val container = binding.agentsList
+                if (sig == agentsSig && container.childCount > 0) return@withContext
+                agentsSig = sig
+                val pal = activePalette ?: ThemeManager.getActivePalette(this@MainActivity)
+                val expr = ThemeManager.isExpressive(this@MainActivity)
+                container.removeAllViews()
+                if (agents.isEmpty()) {
+                    container.addView(emptyCard("Агенты пока не загружены. Подождите подключения к серверу."))
+                    return@withContext
                 }
+                for (ag in agents) {
+                    val card = LinearLayout(this@MainActivity).apply {
+                        orientation = LinearLayout.VERTICAL
+                        background = makeThemedCardBg(pal, expr)
+                        setPadding(dp(16), dp(14), dp(16), dp(14))
+                        layoutParams = LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.WRAP_CONTENT,
+                        ).apply { bottomMargin = dp(12) }
+                    }
 
-                val header = LinearLayout(this@MainActivity).apply {
-                    orientation = LinearLayout.HORIZONTAL
-                    gravity = Gravity.CENTER_VERTICAL
-                }
-                header.addView(TextView(this@MainActivity).apply {
-                    text = "${ag.name} · ${ag.role}"
-                    setTextColor(pal.text)
-                    textSize = 15.5f
-                    setTypeface(null, Typeface.BOLD)
-                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-                })
-                val statusColor = when (ag.status) {
-                    "running" -> pal.primary
-                    "completed" -> ContextCompat.getColor(this@MainActivity, R.color.m3_success)
-                    "error" -> ContextCompat.getColor(this@MainActivity, R.color.m3_error)
-                    else -> pal.textSecondary
-                }
-                header.addView(TextView(this@MainActivity).apply {
-                    text = ag.status
-                    setTextColor(statusColor)
-                    textSize = 11.5f
-                    setTypeface(null, Typeface.BOLD)
-                    background = makeThemedPillBg(pal)
-                    setPadding(dp(10), dp(3), dp(10), dp(3))
-                })
-                card.addView(header)
-
-                val preview = ag.error ?: ag.lastOutput.take(260).ifBlank { ag.lastTask }
-                if (preview.isNotBlank()) {
-                    card.addView(TextView(this@MainActivity).apply {
-                        text = preview
-                        setTextColor(pal.textSecondary)
-                        textSize = 12.5f
-                        maxLines = 4
-                        setPadding(0, dp(8), 0, dp(8))
+                    val header = LinearLayout(this@MainActivity).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        gravity = Gravity.CENTER_VERTICAL
+                    }
+                    header.addView(TextView(this@MainActivity).apply {
+                        text = "${ag.name} · ${ag.role}"
+                        setTextColor(pal.text)
+                        textSize = 15.5f
+                        setTypeface(null, Typeface.BOLD)
+                        layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
                     })
-                }
+                    val statusColor = when (ag.status) {
+                        "running" -> pal.primary
+                        "completed" -> ContextCompat.getColor(this@MainActivity, R.color.m3_success)
+                        "error" -> ContextCompat.getColor(this@MainActivity, R.color.m3_error)
+                        else -> pal.textSecondary
+                    }
+                    header.addView(TextView(this@MainActivity).apply {
+                        text = ag.status
+                        setTextColor(statusColor)
+                        textSize = 11.5f
+                        setTypeface(null, Typeface.BOLD)
+                        background = makeThemedPillBg(pal)
+                        setPadding(dp(10), dp(3), dp(10), dp(3))
+                    })
+                    card.addView(header)
 
-                val btn = MaterialButton(this@MainActivity).apply {
-                    elevation = 0f
-                    text = if (ag.status == "running") "Остановить" else "Запустить задачу"
-                    cornerRadius = dp(if (expr) 20 else 12)
-                    backgroundTintList = ColorStateList.valueOf(
-                        if (ag.status == "running") {
-                            ContextCompat.getColor(this@MainActivity, R.color.m3_error_bg)
-                        } else {
-                            pal.primaryContainer
-                        },
-                    )
-                    setTextColor(
-                        if (ag.status == "running") {
-                            ContextCompat.getColor(this@MainActivity, R.color.m3_error)
-                        } else {
-                            pal.onPrimaryContainer
-                        },
-                    )
-                    setOnClickListener {
-                        if (ag.status == "running") {
+                    val preview = ag.error ?: ag.lastOutput.take(260).ifBlank { ag.lastTask }
+                    if (preview.isNotBlank()) {
+                        card.addView(TextView(this@MainActivity).apply {
+                            text = preview
+                            setTextColor(pal.textSecondary)
+                            textSize = 12.5f
+                            maxLines = 4
+                            setPadding(0, dp(8), 0, dp(8))
+                        })
+                    }
+
+                    val btn = MaterialButton(this@MainActivity).apply {
+                        elevation = 0f
+                        text = if (ag.status == "running") "Остановить" else "Запустить задачу"
+                        cornerRadius = dp(if (expr) 20 else 12)
+                        backgroundTintList = ColorStateList.valueOf(
+                            if (ag.status == "running") {
+                                ContextCompat.getColor(this@MainActivity, R.color.m3_error_bg)
+                            } else {
+                                pal.primaryContainer
+                            },
+                        )
+                        setTextColor(
+                            if (ag.status == "running") {
+                                ContextCompat.getColor(this@MainActivity, R.color.m3_error)
+                            } else {
+                                pal.onPrimaryContainer
+                            },
+                        )
+                        setOnClickListener {
+                            if (ag.status == "running") {
+                                lifecycleScope.launch {
+                                    ZeroCodeApiClient.stopAgent(ag.id)
+                                    refreshAgents()
+                                }
+                            } else {
+                                showStartAgentDialog(ag)
+                            }
+                        }
+                    }
+                    card.addView(btn)
+
+                    val actRow = LinearLayout(this@MainActivity).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        layoutParams = LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.WRAP_CONTENT,
+                        ).apply { topMargin = dp(6) }
+                    }
+                    actRow.addView(MaterialButton(
+                        this@MainActivity,
+                        null,
+                        com.google.android.material.R.attr.materialButtonOutlinedStyle,
+                    ).apply {
+                        text = "Промпт / Изменить"
+                        textSize = 12f
+                        cornerRadius = dp(if (expr) 18 else 10)
+                        backgroundTintList = ColorStateList.valueOf(Color.TRANSPARENT)
+                        strokeColor = ColorStateList.valueOf(pal.primary)
+                        setTextColor(pal.primary)
+                        layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                            marginEnd = dp(6)
+                        }
+                        setOnClickListener { showAgentEditorDialog(ag) }
+                    })
+                    actRow.addView(MaterialButton(
+                        this@MainActivity,
+                        null,
+                        com.google.android.material.R.attr.materialButtonOutlinedStyle,
+                    ).apply {
+                        text = "Удалить"
+                        textSize = 12f
+                        cornerRadius = dp(if (expr) 18 else 10)
+                        backgroundTintList = ColorStateList.valueOf(Color.TRANSPARENT)
+                        val errColor = ContextCompat.getColor(this@MainActivity, R.color.m3_error)
+                        strokeColor = ColorStateList.valueOf(Color.argb(110, Color.red(errColor), Color.green(errColor), Color.blue(errColor)))
+                        setTextColor(errColor)
+                        setOnClickListener {
                             lifecycleScope.launch {
-                                ZeroCodeApiClient.stopAgent(ag.id)
+                                ZeroCodeApiClient.deleteAgent(ag.id)
                                 refreshAgents()
                             }
-                        } else {
-                            showStartAgentDialog(ag)
                         }
-                    }
+                    })
+                    card.addView(actRow)
+                    container.addView(card)
                 }
-                card.addView(btn)
-
-                val actRow = LinearLayout(this@MainActivity).apply {
-                    orientation = LinearLayout.HORIZONTAL
-                    layoutParams = LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT,
-                        ViewGroup.LayoutParams.WRAP_CONTENT,
-                    ).apply { topMargin = dp(6) }
-                }
-                actRow.addView(MaterialButton(
-                    this@MainActivity,
-                    null,
-                    com.google.android.material.R.attr.materialButtonOutlinedStyle,
-                ).apply {
-                    text = "Промпт / Изменить"
-                    textSize = 12f
-                    cornerRadius = dp(if (expr) 18 else 10)
-                    backgroundTintList = ColorStateList.valueOf(Color.TRANSPARENT)
-                    strokeColor = ColorStateList.valueOf(pal.primary)
-                    setTextColor(pal.primary)
-                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
-                        marginEnd = dp(6)
-                    }
-                    setOnClickListener { showAgentEditorDialog(ag) }
-                })
-                actRow.addView(MaterialButton(
-                    this@MainActivity,
-                    null,
-                    com.google.android.material.R.attr.materialButtonOutlinedStyle,
-                ).apply {
-                    text = "Удалить"
-                    textSize = 12f
-                    cornerRadius = dp(if (expr) 18 else 10)
-                    backgroundTintList = ColorStateList.valueOf(Color.TRANSPARENT)
-                    val errColor = ContextCompat.getColor(this@MainActivity, R.color.m3_error)
-                    strokeColor = ColorStateList.valueOf(Color.argb(110, Color.red(errColor), Color.green(errColor), Color.blue(errColor)))
-                    setTextColor(errColor)
-                    setOnClickListener {
-                        lifecycleScope.launch {
-                            ZeroCodeApiClient.deleteAgent(ag.id)
-                            refreshAgents()
-                        }
-                    }
-                })
-                card.addView(actRow)
-                container.addView(card)
             }
+        } finally {
+            agentsRefreshing = false
         }
     }
 
@@ -1718,53 +1779,63 @@ class MainActivity : AppCompatActivity() {
     }
 
     private suspend fun refreshTradeplace() {
-        val (entries, files) = ZeroCodeApiClient.listTradeplace()
-        withContext(Dispatchers.Main) {
-            if (isFinishing || isDestroyed) return@withContext
-            val container = binding.tradeplaceList
-            container.removeAllViews()
-            if (entries.isEmpty() && files.isEmpty()) {
-                container.addView(emptyCard("В Tradeplace пока пусто. Агенты будут публиковать сюда общий контекст и файлы."))
-                return@withContext
-            }
-            val pal = activePalette ?: ThemeManager.getActivePalette(this@MainActivity)
-            val expr = ThemeManager.isExpressive(this@MainActivity)
-            for (e in entries) {
-                val card = LinearLayout(this@MainActivity).apply {
-                    orientation = LinearLayout.VERTICAL
-                    background = makeThemedCardBg(pal, expr)
-                    setPadding(dp(16), dp(12), dp(16), dp(12))
-                    layoutParams = LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT,
-                        ViewGroup.LayoutParams.WRAP_CONTENT,
-                    ).apply { bottomMargin = dp(10) }
+        if (tradeplaceRefreshing) return
+        tradeplaceRefreshing = true
+        try {
+            val (entries, files) = ZeroCodeApiClient.listTradeplace()
+            withContext(Dispatchers.Main) {
+                if (isFinishing || isDestroyed) return@withContext
+                val sig = entries.joinToString("\u0002") { "${it.id}\u0001${it.key}\u0001${it.value}\u0001${it.author}" } +
+                    "\u0003" + files.joinToString("\u0001")
+                val container = binding.tradeplaceList
+                if (sig == tradeplaceSig && container.childCount > 0) return@withContext
+                tradeplaceSig = sig
+                container.removeAllViews()
+                if (entries.isEmpty() && files.isEmpty()) {
+                    container.addView(emptyCard("В Tradeplace пока пусто. Агенты будут публиковать сюда общий контекст и файлы."))
+                    return@withContext
                 }
-                card.addView(TextView(this@MainActivity).apply {
-                    text = "${e.key} · ${e.author}"
-                    setTextColor(pal.primary)
-                    textSize = 12.5f
-                    setTypeface(null, Typeface.BOLD)
-                })
-                card.addView(TextView(this@MainActivity).apply {
-                    text = e.value
-                    setTextColor(pal.text)
-                    textSize = 13.5f
-                    setPadding(0, dp(4), 0, 0)
-                })
-                container.addView(card)
+                val pal = activePalette ?: ThemeManager.getActivePalette(this@MainActivity)
+                val expr = ThemeManager.isExpressive(this@MainActivity)
+                for (e in entries) {
+                    val card = LinearLayout(this@MainActivity).apply {
+                        orientation = LinearLayout.VERTICAL
+                        background = makeThemedCardBg(pal, expr)
+                        setPadding(dp(16), dp(12), dp(16), dp(12))
+                        layoutParams = LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.WRAP_CONTENT,
+                        ).apply { bottomMargin = dp(10) }
+                    }
+                    card.addView(TextView(this@MainActivity).apply {
+                        text = "${e.key} · ${e.author}"
+                        setTextColor(pal.primary)
+                        textSize = 12.5f
+                        setTypeface(null, Typeface.BOLD)
+                    })
+                    card.addView(TextView(this@MainActivity).apply {
+                        text = e.value
+                        setTextColor(pal.text)
+                        textSize = 13.5f
+                        setPadding(0, dp(4), 0, 0)
+                    })
+                    container.addView(card)
+                }
+                for (fname in files) {
+                    container.addView(TextView(this@MainActivity).apply {
+                        text = fname
+                        background = makeThemedPillBg(pal)
+                        setTextColor(pal.onSecondaryContainer)
+                        setPadding(dp(14), dp(8), dp(14), dp(8))
+                        layoutParams = LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.WRAP_CONTENT,
+                        ).apply { bottomMargin = dp(6) }
+                    })
+                }
             }
-            for (fname in files) {
-                container.addView(TextView(this@MainActivity).apply {
-                    text = fname
-                    background = makeThemedPillBg(pal)
-                    setTextColor(pal.onSecondaryContainer)
-                    setPadding(dp(14), dp(8), dp(14), dp(8))
-                    layoutParams = LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT,
-                        ViewGroup.LayoutParams.WRAP_CONTENT,
-                    ).apply { bottomMargin = dp(6) }
-                })
-            }
+        } finally {
+            tradeplaceRefreshing = false
         }
     }
 
@@ -1832,83 +1903,94 @@ class MainActivity : AppCompatActivity() {
     }
 
     private suspend fun refreshSkills() {
-        val (skills, autoSkill) = ZeroCodeApiClient.getSkillsAndAutoSkill()
-        withContext(Dispatchers.Main) {
-            if (isFinishing || isDestroyed) return@withContext
-            binding.switchAutoSkill.isChecked = autoSkill
-            val container = binding.skillsList
-            container.removeAllViews()
-            if (skills.isEmpty()) {
-                container.addView(TextView(this@MainActivity).apply {
-                    text = "Пока нет файлов skill'ов. Загрузите .md файл или включите Auto-skill."
-                    setTextColor(ContextCompat.getColor(this@MainActivity, R.color.m3_text_muted))
-                    textSize = 12.5f
-                })
-                return@withContext
-            }
-            for (sk in skills) {
-                val row = LinearLayout(this@MainActivity).apply {
-                    orientation = LinearLayout.HORIZONTAL
-                    gravity = Gravity.CENTER_VERTICAL
-                    background = ContextCompat.getDrawable(this@MainActivity, R.drawable.bg_pill)
-                    setPadding(dp(12), dp(8), dp(8), dp(8))
-                    layoutParams = LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT,
-                        ViewGroup.LayoutParams.WRAP_CONTENT,
-                    ).apply { bottomMargin = dp(8) }
+        if (skillsRefreshing) return
+        skillsRefreshing = true
+        try {
+            val (skills, autoSkill) = ZeroCodeApiClient.getSkillsAndAutoSkill()
+            withContext(Dispatchers.Main) {
+                if (isFinishing || isDestroyed) return@withContext
+                binding.switchAutoSkill.isChecked = autoSkill
+                val sig = (if (autoSkill) "1" else "0") + "\u0003" + skills.joinToString("\u0002") {
+                    "${it.id}\u0001${it.name}\u0001${it.description}\u0001${it.path}\u0001${it.enabled}"
                 }
-                val info = LinearLayout(this@MainActivity).apply {
-                    orientation = LinearLayout.VERTICAL
-                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-                }
-                info.addView(TextView(this@MainActivity).apply {
-                    text = sk.name
-                    setTextColor(ContextCompat.getColor(this@MainActivity, R.color.m3_text))
-                    textSize = 13.5f
-                    setTypeface(null, Typeface.BOLD)
-                })
-                if (sk.description.isNotBlank()) {
-                    info.addView(TextView(this@MainActivity).apply {
-                        text = sk.description
-                        setTextColor(ContextCompat.getColor(this@MainActivity, R.color.m3_text_secondary))
-                        textSize = 11.5f
-                        maxLines = 2
+                val container = binding.skillsList
+                if (sig == skillsSig && container.childCount > 0) return@withContext
+                skillsSig = sig
+                container.removeAllViews()
+                if (skills.isEmpty()) {
+                    container.addView(TextView(this@MainActivity).apply {
+                        text = "Пока нет файлов skill'ов. Загрузите .md файл или включите Auto-skill."
+                        setTextColor(ContextCompat.getColor(this@MainActivity, R.color.m3_text_muted))
+                        textSize = 12.5f
                     })
+                    return@withContext
                 }
-                row.addView(info)
+                for (sk in skills) {
+                    val row = LinearLayout(this@MainActivity).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        gravity = Gravity.CENTER_VERTICAL
+                        background = ContextCompat.getDrawable(this@MainActivity, R.drawable.bg_pill)
+                        setPadding(dp(12), dp(8), dp(8), dp(8))
+                        layoutParams = LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.WRAP_CONTENT,
+                        ).apply { bottomMargin = dp(8) }
+                    }
+                    val info = LinearLayout(this@MainActivity).apply {
+                        orientation = LinearLayout.VERTICAL
+                        layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                    }
+                    info.addView(TextView(this@MainActivity).apply {
+                        text = sk.name
+                        setTextColor(ContextCompat.getColor(this@MainActivity, R.color.m3_text))
+                        textSize = 13.5f
+                        setTypeface(null, Typeface.BOLD)
+                    })
+                    if (sk.description.isNotBlank()) {
+                        info.addView(TextView(this@MainActivity).apply {
+                            text = sk.description
+                            setTextColor(ContextCompat.getColor(this@MainActivity, R.color.m3_text_secondary))
+                            textSize = 11.5f
+                            maxLines = 2
+                        })
+                    }
+                    row.addView(info)
 
-                val sw = com.google.android.material.materialswitch.MaterialSwitch(this@MainActivity).apply {
-                    isChecked = sk.enabled
-                    setOnClickListener {
-                        val target = isChecked
-                        lifecycleScope.launch {
-                            ZeroCodeApiClient.toggleSkill(sk.id, target)
+                    val sw = com.google.android.material.materialswitch.MaterialSwitch(this@MainActivity).apply {
+                        isChecked = sk.enabled
+                        setOnClickListener {
+                            val target = isChecked
+                            lifecycleScope.launch {
+                                ZeroCodeApiClient.toggleSkill(sk.id, target)
+                            }
                         }
                     }
-                }
-                row.addView(sw)
+                    row.addView(sw)
 
-                val del = MaterialButton(
-                    this@MainActivity,
-                    null,
-                    com.google.android.material.R.attr.materialButtonOutlinedStyle,
-                ).apply {
-                    text = "×"
-                    minWidth = dp(36)
-                    minimumWidth = dp(36)
-                    setPadding(dp(6), 0, dp(6), 0)
-                    cornerRadius = dp(18)
-                    setTextColor(ContextCompat.getColor(this@MainActivity, R.color.m3_error))
-                    setOnClickListener {
-                        lifecycleScope.launch {
-                            ZeroCodeApiClient.deleteSkill(sk.id)
-                            refreshSkills()
+                    val del = MaterialButton(
+                        this@MainActivity,
+                        null,
+                        com.google.android.material.R.attr.materialButtonOutlinedStyle,
+                    ).apply {
+                        text = "×"
+                        minWidth = dp(36)
+                        minimumWidth = dp(36)
+                        setPadding(dp(6), 0, dp(6), 0)
+                        cornerRadius = dp(18)
+                        setTextColor(ContextCompat.getColor(this@MainActivity, R.color.m3_error))
+                        setOnClickListener {
+                            lifecycleScope.launch {
+                                ZeroCodeApiClient.deleteSkill(sk.id)
+                                refreshSkills()
+                            }
                         }
                     }
+                    row.addView(del)
+                    container.addView(row)
                 }
-                row.addView(del)
-                container.addView(row)
             }
+        } finally {
+            skillsRefreshing = false
         }
     }
 
@@ -2047,68 +2129,77 @@ class MainActivity : AppCompatActivity() {
     }
 
     private suspend fun refreshCustomModels() {
-        val items = ZeroCodeApiClient.listCustomModels()
-        withContext(Dispatchers.Main) {
-            if (isFinishing || isDestroyed) return@withContext
-            val container = binding.apiModelsList
-            container.removeAllViews()
-            if (items.isEmpty()) {
-                container.addView(TextView(this@MainActivity).apply {
-                    text = "Пока нет подключённых API-моделей."
-                    setTextColor(ContextCompat.getColor(this@MainActivity, R.color.m3_text_muted))
-                    textSize = 12.5f
-                })
-                return@withContext
-            }
-            for (cm in items) {
-                val row = LinearLayout(this@MainActivity).apply {
-                    orientation = LinearLayout.HORIZONTAL
-                    gravity = Gravity.CENTER_VERTICAL
-                    background = ContextCompat.getDrawable(this@MainActivity, R.drawable.bg_pill)
-                    setPadding(dp(12), dp(8), dp(8), dp(8))
-                    layoutParams = LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT,
-                        ViewGroup.LayoutParams.WRAP_CONTENT,
-                    ).apply { bottomMargin = dp(8) }
+        if (customModelsRefreshing) return
+        customModelsRefreshing = true
+        try {
+            val items = ZeroCodeApiClient.listCustomModels()
+            withContext(Dispatchers.Main) {
+                if (isFinishing || isDestroyed) return@withContext
+                val sig = items.joinToString("\u0002") { "${it.id}\u0001${it.endpoint}\u0001${it.model}" }
+                val container = binding.apiModelsList
+                if (sig == customModelsSig && container.childCount > 0) return@withContext
+                customModelsSig = sig
+                container.removeAllViews()
+                if (items.isEmpty()) {
+                    container.addView(TextView(this@MainActivity).apply {
+                        text = "Пока нет подключённых API-моделей."
+                        setTextColor(ContextCompat.getColor(this@MainActivity, R.color.m3_text_muted))
+                        textSize = 12.5f
+                    })
+                    return@withContext
                 }
-                val info = LinearLayout(this@MainActivity).apply {
-                    orientation = LinearLayout.VERTICAL
-                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-                }
-                info.addView(TextView(this@MainActivity).apply {
-                    text = cm.model
-                    setTextColor(ContextCompat.getColor(this@MainActivity, R.color.m3_text))
-                    textSize = 13.5f
-                    setTypeface(null, Typeface.BOLD)
-                })
-                info.addView(TextView(this@MainActivity).apply {
-                    text = cm.endpoint
-                    setTextColor(ContextCompat.getColor(this@MainActivity, R.color.m3_text_muted))
-                    textSize = 11f
-                    maxLines = 1
-                })
-                row.addView(info)
-                row.addView(MaterialButton(
-                    this@MainActivity,
-                    null,
-                    com.google.android.material.R.attr.materialButtonOutlinedStyle,
-                ).apply {
-                    text = "×"
-                    minWidth = dp(36)
-                    minimumWidth = dp(36)
-                    setPadding(dp(6), 0, dp(6), 0)
-                    cornerRadius = dp(18)
-                    setTextColor(ContextCompat.getColor(this@MainActivity, R.color.m3_error))
-                    setOnClickListener {
-                        lifecycleScope.launch {
-                            ZeroCodeApiClient.deleteCustomModel(cm.id)
-                            models = ZeroCodeApiClient.listModels()
-                            refreshCustomModels()
-                        }
+                for (cm in items) {
+                    val row = LinearLayout(this@MainActivity).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        gravity = Gravity.CENTER_VERTICAL
+                        background = ContextCompat.getDrawable(this@MainActivity, R.drawable.bg_pill)
+                        setPadding(dp(12), dp(8), dp(8), dp(8))
+                        layoutParams = LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.WRAP_CONTENT,
+                        ).apply { bottomMargin = dp(8) }
                     }
-                })
-                container.addView(row)
+                    val info = LinearLayout(this@MainActivity).apply {
+                        orientation = LinearLayout.VERTICAL
+                        layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                    }
+                    info.addView(TextView(this@MainActivity).apply {
+                        text = cm.model
+                        setTextColor(ContextCompat.getColor(this@MainActivity, R.color.m3_text))
+                        textSize = 13.5f
+                        setTypeface(null, Typeface.BOLD)
+                    })
+                    info.addView(TextView(this@MainActivity).apply {
+                        text = cm.endpoint
+                        setTextColor(ContextCompat.getColor(this@MainActivity, R.color.m3_text_muted))
+                        textSize = 11f
+                        maxLines = 1
+                    })
+                    row.addView(info)
+                    row.addView(MaterialButton(
+                        this@MainActivity,
+                        null,
+                        com.google.android.material.R.attr.materialButtonOutlinedStyle,
+                    ).apply {
+                        text = "×"
+                        minWidth = dp(36)
+                        minimumWidth = dp(36)
+                        setPadding(dp(6), 0, dp(6), 0)
+                        cornerRadius = dp(18)
+                        setTextColor(ContextCompat.getColor(this@MainActivity, R.color.m3_error))
+                        setOnClickListener {
+                            lifecycleScope.launch {
+                                ZeroCodeApiClient.deleteCustomModel(cm.id)
+                                models = ZeroCodeApiClient.listModels()
+                                refreshCustomModels()
+                            }
+                        }
+                    })
+                    container.addView(row)
+                }
             }
+        } finally {
+            customModelsRefreshing = false
         }
     }
 
@@ -2150,74 +2241,83 @@ class MainActivity : AppCompatActivity() {
     }
 
     private suspend fun refreshMcp() {
-        val items = ZeroCodeApiClient.listMcpServers()
-        withContext(Dispatchers.Main) {
-            if (isFinishing || isDestroyed) return@withContext
-            val container = binding.mcpList
-            container.removeAllViews()
-            if (items.isEmpty()) {
-                container.addView(TextView(this@MainActivity).apply {
-                    text = "Пока нет MCP-серверов."
-                    setTextColor(ContextCompat.getColor(this@MainActivity, R.color.m3_text_muted))
-                    textSize = 12.5f
-                })
-                return@withContext
-            }
-            for (m in items) {
-                val row = LinearLayout(this@MainActivity).apply {
-                    orientation = LinearLayout.HORIZONTAL
-                    gravity = Gravity.CENTER_VERTICAL
-                    background = ContextCompat.getDrawable(this@MainActivity, R.drawable.bg_pill)
-                    setPadding(dp(12), dp(8), dp(8), dp(8))
-                    layoutParams = LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT,
-                        ViewGroup.LayoutParams.WRAP_CONTENT,
-                    ).apply { bottomMargin = dp(8) }
+        if (mcpRefreshing) return
+        mcpRefreshing = true
+        try {
+            val items = ZeroCodeApiClient.listMcpServers()
+            withContext(Dispatchers.Main) {
+                if (isFinishing || isDestroyed) return@withContext
+                val sig = items.joinToString("\u0002") { "${it.id}\u0001${it.name}\u0001${it.url}\u0001${it.enabled}" }
+                val container = binding.mcpList
+                if (sig == mcpSig && container.childCount > 0) return@withContext
+                mcpSig = sig
+                container.removeAllViews()
+                if (items.isEmpty()) {
+                    container.addView(TextView(this@MainActivity).apply {
+                        text = "Пока нет MCP-серверов."
+                        setTextColor(ContextCompat.getColor(this@MainActivity, R.color.m3_text_muted))
+                        textSize = 12.5f
+                    })
+                    return@withContext
                 }
-                val info = LinearLayout(this@MainActivity).apply {
-                    orientation = LinearLayout.VERTICAL
-                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-                }
-                info.addView(TextView(this@MainActivity).apply {
-                    text = m.name
-                    setTextColor(ContextCompat.getColor(this@MainActivity, R.color.m3_text))
-                    textSize = 13.5f
-                    setTypeface(null, Typeface.BOLD)
-                })
-                info.addView(TextView(this@MainActivity).apply {
-                    text = m.url
-                    setTextColor(ContextCompat.getColor(this@MainActivity, R.color.m3_text_muted))
-                    textSize = 11f
-                    maxLines = 1
-                })
-                row.addView(info)
-                row.addView(com.google.android.material.materialswitch.MaterialSwitch(this@MainActivity).apply {
-                    isChecked = m.enabled
-                    setOnClickListener {
-                        val target = isChecked
-                        lifecycleScope.launch { ZeroCodeApiClient.toggleMcpServer(m.id, target) }
+                for (m in items) {
+                    val row = LinearLayout(this@MainActivity).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        gravity = Gravity.CENTER_VERTICAL
+                        background = ContextCompat.getDrawable(this@MainActivity, R.drawable.bg_pill)
+                        setPadding(dp(12), dp(8), dp(8), dp(8))
+                        layoutParams = LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.WRAP_CONTENT,
+                        ).apply { bottomMargin = dp(8) }
                     }
-                })
-                row.addView(MaterialButton(
-                    this@MainActivity,
-                    null,
-                    com.google.android.material.R.attr.materialButtonOutlinedStyle,
-                ).apply {
-                    text = "×"
-                    minWidth = dp(36)
-                    minimumWidth = dp(36)
-                    setPadding(dp(6), 0, dp(6), 0)
-                    cornerRadius = dp(18)
-                    setTextColor(ContextCompat.getColor(this@MainActivity, R.color.m3_error))
-                    setOnClickListener {
-                        lifecycleScope.launch {
-                            ZeroCodeApiClient.deleteMcpServer(m.id)
-                            refreshMcp()
+                    val info = LinearLayout(this@MainActivity).apply {
+                        orientation = LinearLayout.VERTICAL
+                        layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                    }
+                    info.addView(TextView(this@MainActivity).apply {
+                        text = m.name
+                        setTextColor(ContextCompat.getColor(this@MainActivity, R.color.m3_text))
+                        textSize = 13.5f
+                        setTypeface(null, Typeface.BOLD)
+                    })
+                    info.addView(TextView(this@MainActivity).apply {
+                        text = m.url
+                        setTextColor(ContextCompat.getColor(this@MainActivity, R.color.m3_text_muted))
+                        textSize = 11f
+                        maxLines = 1
+                    })
+                    row.addView(info)
+                    row.addView(com.google.android.material.materialswitch.MaterialSwitch(this@MainActivity).apply {
+                        isChecked = m.enabled
+                        setOnClickListener {
+                            val target = isChecked
+                            lifecycleScope.launch { ZeroCodeApiClient.toggleMcpServer(m.id, target) }
                         }
-                    }
-                })
-                container.addView(row)
+                    })
+                    row.addView(MaterialButton(
+                        this@MainActivity,
+                        null,
+                        com.google.android.material.R.attr.materialButtonOutlinedStyle,
+                    ).apply {
+                        text = "×"
+                        minWidth = dp(36)
+                        minimumWidth = dp(36)
+                        setPadding(dp(6), 0, dp(6), 0)
+                        cornerRadius = dp(18)
+                        setTextColor(ContextCompat.getColor(this@MainActivity, R.color.m3_error))
+                        setOnClickListener {
+                            lifecycleScope.launch {
+                                ZeroCodeApiClient.deleteMcpServer(m.id)
+                                refreshMcp()
+                            }
+                        }
+                    })
+                    container.addView(row)
+                }
             }
+        } finally {
+            mcpRefreshing = false
         }
     }
 
@@ -2258,118 +2358,136 @@ class MainActivity : AppCompatActivity() {
     }
 
     private suspend fun refreshPrompts() {
-        val items = ZeroCodeApiClient.listSystemPrompts()
-        withContext(Dispatchers.Main) {
-            if (isFinishing || isDestroyed) return@withContext
-            val container = binding.promptsList
-            container.removeAllViews()
-            if (items.isEmpty()) {
-                container.addView(TextView(this@MainActivity).apply {
-                    text = "Пока нет глобальных системных промптов."
-                    setTextColor(ContextCompat.getColor(this@MainActivity, R.color.m3_text_muted))
-                    textSize = 12.5f
-                })
-                return@withContext
-            }
-            for (p in items) {
-                val row = LinearLayout(this@MainActivity).apply {
-                    orientation = LinearLayout.HORIZONTAL
-                    gravity = Gravity.CENTER_VERTICAL
-                    background = ContextCompat.getDrawable(this@MainActivity, R.drawable.bg_pill)
-                    setPadding(dp(12), dp(8), dp(8), dp(8))
-                    layoutParams = LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT,
-                        ViewGroup.LayoutParams.WRAP_CONTENT,
-                    ).apply { bottomMargin = dp(8) }
+        if (promptsRefreshing) return
+        promptsRefreshing = true
+        try {
+            val items = ZeroCodeApiClient.listSystemPrompts()
+            withContext(Dispatchers.Main) {
+                if (isFinishing || isDestroyed) return@withContext
+                val sig = items.joinToString("\u0002") { "${it.id}\u0001${it.name}\u0001${it.content}\u0001${it.active}" }
+                val container = binding.promptsList
+                if (sig == promptsSig && container.childCount > 0) return@withContext
+                promptsSig = sig
+                container.removeAllViews()
+                if (items.isEmpty()) {
+                    container.addView(TextView(this@MainActivity).apply {
+                        text = "Пока нет глобальных системных промптов."
+                        setTextColor(ContextCompat.getColor(this@MainActivity, R.color.m3_text_muted))
+                        textSize = 12.5f
+                    })
+                    return@withContext
                 }
-                val info = LinearLayout(this@MainActivity).apply {
-                    orientation = LinearLayout.VERTICAL
-                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-                }
-                info.addView(TextView(this@MainActivity).apply {
-                    text = p.name
-                    setTextColor(ContextCompat.getColor(this@MainActivity, R.color.m3_text))
-                    textSize = 13.5f
-                    setTypeface(null, Typeface.BOLD)
-                })
-                info.addView(TextView(this@MainActivity).apply {
-                    text = p.content
-                    setTextColor(ContextCompat.getColor(this@MainActivity, R.color.m3_text_secondary))
-                    textSize = 11f
-                    maxLines = 2
-                })
-                row.addView(info)
-                row.addView(com.google.android.material.materialswitch.MaterialSwitch(this@MainActivity).apply {
-                    isChecked = p.active
-                    setOnClickListener {
-                        val target = isChecked
-                        lifecycleScope.launch { ZeroCodeApiClient.toggleSystemPrompt(p.id, target) }
+                for (p in items) {
+                    val row = LinearLayout(this@MainActivity).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        gravity = Gravity.CENTER_VERTICAL
+                        background = ContextCompat.getDrawable(this@MainActivity, R.drawable.bg_pill)
+                        setPadding(dp(12), dp(8), dp(8), dp(8))
+                        layoutParams = LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.WRAP_CONTENT,
+                        ).apply { bottomMargin = dp(8) }
                     }
-                })
-                row.addView(MaterialButton(
-                    this@MainActivity,
-                    null,
-                    com.google.android.material.R.attr.materialButtonOutlinedStyle,
-                ).apply {
-                    text = "×"
-                    minWidth = dp(36)
-                    minimumWidth = dp(36)
-                    setPadding(dp(6), 0, dp(6), 0)
-                    cornerRadius = dp(18)
-                    setTextColor(ContextCompat.getColor(this@MainActivity, R.color.m3_error))
-                    setOnClickListener {
-                        lifecycleScope.launch {
-                            ZeroCodeApiClient.deleteSystemPrompt(p.id)
-                            refreshPrompts()
+                    val info = LinearLayout(this@MainActivity).apply {
+                        orientation = LinearLayout.VERTICAL
+                        layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                    }
+                    info.addView(TextView(this@MainActivity).apply {
+                        text = p.name
+                        setTextColor(ContextCompat.getColor(this@MainActivity, R.color.m3_text))
+                        textSize = 13.5f
+                        setTypeface(null, Typeface.BOLD)
+                    })
+                    info.addView(TextView(this@MainActivity).apply {
+                        text = p.content
+                        setTextColor(ContextCompat.getColor(this@MainActivity, R.color.m3_text_secondary))
+                        textSize = 11f
+                        maxLines = 2
+                    })
+                    row.addView(info)
+                    row.addView(com.google.android.material.materialswitch.MaterialSwitch(this@MainActivity).apply {
+                        isChecked = p.active
+                        setOnClickListener {
+                            val target = isChecked
+                            lifecycleScope.launch { ZeroCodeApiClient.toggleSystemPrompt(p.id, target) }
                         }
-                    }
-                })
-                container.addView(row)
+                    })
+                    row.addView(MaterialButton(
+                        this@MainActivity,
+                        null,
+                        com.google.android.material.R.attr.materialButtonOutlinedStyle,
+                    ).apply {
+                        text = "×"
+                        minWidth = dp(36)
+                        minimumWidth = dp(36)
+                        setPadding(dp(6), 0, dp(6), 0)
+                        cornerRadius = dp(18)
+                        setTextColor(ContextCompat.getColor(this@MainActivity, R.color.m3_error))
+                        setOnClickListener {
+                            lifecycleScope.launch {
+                                ZeroCodeApiClient.deleteSystemPrompt(p.id)
+                                refreshPrompts()
+                            }
+                        }
+                    })
+                    container.addView(row)
+                }
             }
+        } finally {
+            promptsRefreshing = false
         }
     }
 
     private suspend fun refreshSessions() {
-        val sessions = ZeroCodeApiClient.listSessions()
-        withContext(Dispatchers.Main) {
-            if (isFinishing || isDestroyed) return@withContext
-            val container = binding.sessionsList
-            container.removeAllViews()
-            if (sessions.isEmpty()) {
-                container.addView(TextView(this@MainActivity).apply {
-                    text = "Пока нет сохранённых сессий."
-                    setTextColor(ContextCompat.getColor(this@MainActivity, R.color.m3_text_muted))
-                    textSize = 13f
-                })
-                return@withContext
-            }
-            for (s in sessions.take(25)) {
-                val btn = MaterialButton(
-                    this@MainActivity,
-                    null,
-                    com.google.android.material.R.attr.materialButtonOutlinedStyle,
-                ).apply {
-                    text = s.title
-                    gravity = Gravity.START or Gravity.CENTER_VERTICAL
-                    cornerRadius = dp(18)
-                    setTextColor(Color.parseColor("#241E2E"))
-                    layoutParams = LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT,
-                        ViewGroup.LayoutParams.WRAP_CONTENT,
-                    ).apply { bottomMargin = dp(6) }
-                    setOnClickListener {
-                        lifecycleScope.launch {
-                            currentSessionId = s.id
-                            val loaded = ZeroCodeApiClient.loadMessages(s.id)
-                            messages.clear()
-                            messages.addAll(loaded)
-                            renderMessages()
-                            binding.bottomNav.selectedItemId = R.id.nav_chat
+        if (sessionsRefreshing) return
+        sessionsRefreshing = true
+        try {
+            val sessions = ZeroCodeApiClient.listSessions()
+            withContext(Dispatchers.Main) {
+                if (isFinishing || isDestroyed) return@withContext
+                val sig = sessions.take(25).joinToString("\u0002") { "${it.id}\u0001${it.title}\u0001${it.updated}" }
+                val container = binding.sessionsList
+                if (sig == sessionsSig && container.childCount > 0) return@withContext
+                sessionsSig = sig
+                container.removeAllViews()
+                if (sessions.isEmpty()) {
+                    container.addView(TextView(this@MainActivity).apply {
+                        text = "Пока нет сохранённых сессий."
+                        setTextColor(ContextCompat.getColor(this@MainActivity, R.color.m3_text_muted))
+                        textSize = 13f
+                    })
+                    return@withContext
+                }
+                for (s in sessions.take(25)) {
+                    val btn = MaterialButton(
+                        this@MainActivity,
+                        null,
+                        com.google.android.material.R.attr.materialButtonOutlinedStyle,
+                    ).apply {
+                        text = s.title
+                        gravity = Gravity.START or Gravity.CENTER_VERTICAL
+                        cornerRadius = dp(18)
+                        setTextColor(Color.parseColor("#241E2E"))
+                        layoutParams = LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.WRAP_CONTENT,
+                        ).apply { bottomMargin = dp(6) }
+                        setOnClickListener {
+                            lifecycleScope.launch {
+                                currentSessionId = s.id
+                                val loaded = ZeroCodeApiClient.loadMessages(s.id)
+                                messages.clear()
+                                messages.addAll(loaded)
+                                renderMessages()
+                                binding.bottomNav.selectedItemId = R.id.nav_chat
+                            }
                         }
                     }
+                    container.addView(btn)
                 }
-                container.addView(btn)
             }
+        } finally {
+            sessionsRefreshing = false
         }
     }
 
@@ -2872,6 +2990,13 @@ background = makeThemedCardBg(activePalette ?: ThemeManager.getActivePalette(thi
         }
         renderThemePresets()
         renderMessages()
+        agentsSig = null
+        tradeplaceSig = null
+        skillsSig = null
+        customModelsSig = null
+        mcpSig = null
+        promptsSig = null
+        sessionsSig = null
         if (currentTab == R.id.nav_agents) lifecycleScope.launch { refreshAgents() }
         if (currentTab == R.id.nav_tradeplace) lifecycleScope.launch { refreshTradeplace() }
 

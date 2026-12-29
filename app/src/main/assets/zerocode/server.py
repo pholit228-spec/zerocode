@@ -13,6 +13,7 @@ Zero external dependencies (Python 3 standard library only).
 from __future__ import annotations
 
 import base64
+import errno
 import json
 import mimetypes
 import os
@@ -1683,16 +1684,37 @@ def _openai_one_call(
                         chunk = json.loads(payload)
                     except json.JSONDecodeError:
                         continue
+                    if not isinstance(chunk, dict):
+                        continue
+                    if chunk.get("error"):
+                        return "".join(t_buf), "".join(r_buf), [], resp.status, (
+                            _extract_error(chunk.get("error")) or "Ошибка потока модели"
+                        )
                     choices = chunk.get("choices") or []
                     if not choices:
                         continue
-                    delta = choices[0].get("delta") or {}
+                    choice = choices[0] if isinstance(choices[0], dict) else {}
+                    delta = choice.get("delta")
+                    if not isinstance(delta, dict):
+                        delta = choice.get("message") if isinstance(choice.get("message"), dict) else {}
                     rc = delta.get("reasoning_content") or delta.get("reasoning") or ""
+                    if isinstance(rc, list):
+                        rc = "".join(
+                            str(x.get("text") or "") if isinstance(x, dict) else str(x)
+                            for x in rc
+                            if (isinstance(x, dict) and x.get("text")) or isinstance(x, str)
+                        )
                     if rc:
                         r_buf.append(str(rc))
                         if on_reasoning:
                             on_reasoning(str(rc), reason_prefix + "".join(r_buf))
                     tc = delta.get("content") or ""
+                    if isinstance(tc, list):
+                        tc = "".join(
+                            str(x.get("text") or "") if isinstance(x, dict) else str(x)
+                            for x in tc
+                            if (isinstance(x, dict) and x.get("text")) or isinstance(x, str)
+                        )
                     if tc:
                         t_buf.append(str(tc))
                         if on_delta:
@@ -1811,25 +1833,15 @@ def call_custom_openai_stream(
         if reasoning_effort and reasoning_effort != "off":
             body["reasoning_effort"] = reasoning_effort
 
-        turn_text, turn_reason, tool_calls, status, err = _openai_one_call(
-            url, headers, body,
-            on_delta=on_delta,
-            on_reasoning=on_reasoning,
-            stop_flag=stop_flag,
-            text_prefix=acc_text,
-            reason_prefix=acc_reason,
-        )
-
-        # If provider rejects `tools` or `reasoning_effort` with HTTP 400, retry once gracefully
-        if status == 400 and (use_tools or "reasoning_effort" in body) and "thought_signature" not in (err or "").lower():
-            if err and ("reasoning" in err.lower() or "thinking" in err.lower()):
-                body.pop("reasoning_effort", None)
-            elif use_tools:
-                use_tools = False
-                body.pop("tools", None)
-                body.pop("tool_choice", None)
-            else:
-                body.pop("reasoning_effort", None)
+        max_attempts = 3 if enable_tools else 2
+        turn_text = ""
+        turn_reason = ""
+        tool_calls: List[Dict[str, Any]] = []
+        status = 0
+        err: Optional[str] = None
+        for attempt in range(max_attempts):
+            if stop_flag and stop_flag.is_set():
+                break
             turn_text, turn_reason, tool_calls, status, err = _openai_one_call(
                 url, headers, body,
                 on_delta=on_delta,
@@ -1839,8 +1851,49 @@ def call_custom_openai_stream(
                 reason_prefix=acc_reason,
             )
 
+            # If provider rejects `tools` or `reasoning_effort` with HTTP 400, retry once gracefully
+            if (
+                status == 400
+                and (use_tools or "reasoning_effort" in body)
+                and "thought_signature" not in (err or "").lower()
+            ):
+                if err and ("reasoning" in err.lower() or "thinking" in err.lower()):
+                    body.pop("reasoning_effort", None)
+                elif use_tools:
+                    use_tools = False
+                    body.pop("tools", None)
+                    body.pop("tool_choice", None)
+                else:
+                    body.pop("reasoning_effort", None)
+                turn_text, turn_reason, tool_calls, status, err = _openai_one_call(
+                    url, headers, body,
+                    on_delta=on_delta,
+                    on_reasoning=on_reasoning,
+                    stop_flag=stop_flag,
+                    text_prefix=acc_text,
+                    reason_prefix=acc_reason,
+                )
+
+            no_output = not turn_text and not turn_reason and not tool_calls
+            transient = bool(err) and (
+                status in (0, 408, 409, 425, 429) or status >= 500
+            )
+            empty_reply = (not err) and no_output
+            if (transient or empty_reply) and no_output and attempt < max_attempts - 1:
+                if not (stop_flag and stop_flag.is_set()):
+                    time.sleep(min(1.8, 0.5 * (attempt + 1)))
+                continue
+            break
+
         if err:
+            if turn_text:
+                acc_text = acc_text + ("\n" if acc_text else "") + turn_text
+            if turn_reason:
+                acc_reason = acc_reason + ("\n" if acc_reason else "") + turn_reason
             return acc_text.strip(), acc_reason.strip(), all_tools, err
+
+        if not turn_text and not turn_reason and not tool_calls:
+            return acc_text.strip(), acc_reason.strip(), all_tools, "Модель вернула пустой ответ"
 
         if turn_reason:
             acc_reason = (acc_reason + ("\n" if acc_reason else "") + turn_reason)
@@ -1995,6 +2048,218 @@ class TradeplaceStore:
                 lines.append(f"- {f['name']} ({f['size']} bytes)")
         joined = "\n".join(lines)
         return joined[:max_chars]
+
+
+# ---------------------------------------------------------------------------
+# Shared OpenCode v2 event-stream helpers (used by chat + agents)
+# ---------------------------------------------------------------------------
+def _open_opencode_event_stream(
+    event_q: "queue.Queue[Optional[Dict[str, Any]]]",
+    stop_evt: threading.Event,
+    connected: threading.Event,
+    err_box: List[str],
+) -> Any:
+    """Start a background reader for OpenCode /api/event.
+
+    Returns a ``close()`` callable that unblocks/closes the underlying socket
+    so the reader thread never lingers for REQUEST_TIMEOUT after a request ends.
+    """
+    url = f"{_runtime_state['opencode_url']}/api/event"
+    headers = auth_headers()
+    headers["Accept"] = "text/event-stream"
+    headers["Connection"] = "keep-alive"
+    resp_ref: List[Any] = [None]
+
+    def close() -> None:
+        stop_evt.set()
+        resp = resp_ref[0]
+        if resp is not None:
+            try:
+                resp.close()
+            except Exception:
+                pass
+
+    def read_events() -> None:
+        attempts = 0
+        max_attempts = 4
+        try:
+            while not stop_evt.is_set() and attempts < max_attempts:
+                req = urllib.request.Request(url, headers=headers, method="GET")
+                resp = None
+                try:
+                    resp = urllib.request.urlopen(req, timeout=25)
+                    resp_ref[0] = resp
+                    if resp.status != 200:
+                        err_box[:] = [f"OpenCode /api/event HTTP {resp.status}"]
+                        attempts += 1
+                        if attempts >= max_attempts:
+                            return
+                        stop_evt.wait(0.5)
+                        continue
+                    connected.set()
+                    attempts = 0
+                    buf: List[str] = []
+                    while not stop_evt.is_set():
+                        try:
+                            raw_line = resp.readline()
+                        except (socket.timeout, TimeoutError):
+                            # Idle event stream: reconnect instead of dying/stalling.
+                            break
+                        if not raw_line:
+                            break
+                        line = raw_line.decode("utf-8", errors="replace").rstrip("\r\n")
+                        if line.startswith("data:"):
+                            buf.append(line[5:].lstrip())
+                        elif line == "":
+                            if buf:
+                                try:
+                                    evt = json.loads("\n".join(buf))
+                                    if isinstance(evt, dict):
+                                        event_q.put(evt)
+                                except json.JSONDecodeError:
+                                    pass
+                                buf.clear()
+                except Exception as ex:
+                    if stop_evt.is_set():
+                        return
+                    err_box[:] = [f"OpenCode /api/event error: {ex}"]
+                    attempts += 1
+                    if attempts >= max_attempts:
+                        return
+                    stop_evt.wait(0.5)
+                else:
+                    if not stop_evt.is_set():
+                        stop_evt.wait(0.3)
+                finally:
+                    try:
+                        if resp is not None:
+                            resp.close()
+                    except Exception:
+                        pass
+                    if resp_ref[0] is resp:
+                        resp_ref[0] = None
+        finally:
+            event_q.put(None)
+
+    threading.Thread(target=read_events, daemon=True).start()
+    return close
+
+
+def _opencode_session_active(
+    session_id: str,
+    prev_ids: set,
+    started: bool,
+    started_at: float,
+    min_wait: float = 25.0,
+) -> bool:
+    """Best-effort check whether an OpenCode v2 session is still generating."""
+    try:
+        st_s, d_s, _ = oc_request("GET", f"/api/session/{session_id}", timeout=8)
+        if 200 <= st_s < 300 and isinstance(d_s, dict):
+            s_obj = d_s.get("data") if isinstance(d_s.get("data"), dict) else d_s
+            if isinstance(s_obj, dict):
+                t = s_obj.get("time") if isinstance(s_obj.get("time"), dict) else {}
+                busy = t.get("busy") or 0
+                idle = t.get("idle") or 0
+                if busy and busy > idle:
+                    return True
+    except Exception:
+        pass
+    try:
+        st_m, data_m, _ = oc_request("GET", f"/api/session/{session_id}/message", query={"limit": 12}, timeout=8)
+        if not (200 <= st_m < 300 and isinstance(data_m, dict)):
+            return False
+        msgs = data_m.get("data") or []
+        saw_new_assistant = False
+        for m in msgs:
+            if not isinstance(m, dict):
+                continue
+            info = m.get("info") if isinstance(m.get("info"), dict) else m
+            mid = str(m.get("id") or info.get("id") or "")
+            mtype = str(
+                m.get("type") or m.get("role") or info.get("type") or info.get("role") or ""
+            )
+            if mtype != "assistant" or (mid and mid in prev_ids):
+                continue
+            saw_new_assistant = True
+            tinfo = info.get("time") if isinstance(info.get("time"), dict) else None
+            if tinfo is None:
+                tinfo = m.get("time") if isinstance(m.get("time"), dict) else {}
+            if not tinfo.get("completed"):
+                return True
+            parts = m.get("parts") or m.get("content") or []
+            for p in parts:
+                if not isinstance(p, dict):
+                    continue
+                pt = str(p.get("type") or "")
+                st_p = p.get("state") if isinstance(p.get("state"), dict) else {}
+                if pt == "tool" and str(st_p.get("status") or "").lower() in ("pending", "running", "in_progress"):
+                    return True
+        if not saw_new_assistant and not started and (time.time() - started_at) < min_wait:
+            return True
+    except Exception:
+        return False
+    return False
+
+
+def _fetch_latest_reply_wait(
+    session_id: str,
+    prev_ids: set,
+    retries: int = 4,
+    delay: float = 0.35,
+) -> Tuple[Optional[Dict[str, Any]], Optional[str]]:
+    """Fetch the newest new assistant message, retrying briefly for persistence lag."""
+    last_err: Optional[str] = None
+    for attempt in range(max(1, retries)):
+        st, data, err = oc_request("GET", f"/api/session/{session_id}/message", query={"limit": 50}, timeout=12)
+        if err:
+            last_err = err
+        if 200 <= st < 300 and isinstance(data, dict):
+            raw_msgs = [x for x in (data.get("data") or []) if isinstance(x, dict)]
+            # Detect ordering if timestamps are present (API may return newest-first).
+            timed: List[Tuple[int, float]] = []
+            for i, raw in enumerate(raw_msgs):
+                t = raw.get("time") if isinstance(raw.get("time"), dict) else {}
+                info = raw.get("info") if isinstance(raw.get("info"), dict) else None
+                if not t and info and isinstance(info.get("time"), dict):
+                    t = info["time"]
+                ts = t.get("created") or 0
+                if ts:
+                    timed.append((i, float(ts)))
+            chronological = len(timed) >= 2 and timed[-1][1] > timed[0][1]
+
+            candidates: List[Tuple[Tuple[float, float, float], Dict[str, Any]]] = []
+            for idx, raw in enumerate(raw_msgs):
+                info = raw.get("info") if isinstance(raw.get("info"), dict) else raw
+                rid = str(raw.get("id") or info.get("id") or "")
+                if rid and rid in prev_ids:
+                    continue
+                norm = normalize_v2_message(raw)
+                if not norm:
+                    continue
+                if norm.get("error"):
+                    last_err = norm["error"]
+                if norm.get("role") == "assistant" and (
+                    norm.get("text") or norm.get("reasoning") or norm.get("tools")
+                ):
+                    t = raw.get("time") if isinstance(raw.get("time"), dict) else {}
+                    if not t and isinstance(info.get("time"), dict):
+                        t = info["time"]
+                    created = float(t.get("created") or 0)
+                    completed = float(t.get("completed") or 0)
+                    tie = float(idx if chronological else -idx)
+                    candidates.append(((created, completed, tie), norm))
+            if candidates:
+                candidates.sort(key=lambda x: x[0])
+                latest = candidates[-1][1]
+                if last_err and not latest.get("error"):
+                    latest["error"] = last_err
+                return latest, None
+            if last_err:
+                return {"role": "assistant", "text": "", "reasoning": "", "tools": [], "error": last_err}, last_err
+        if attempt < retries - 1:
+            time.sleep(delay)
+    return None, last_err
 
 
 # ---------------------------------------------------------------------------
@@ -2313,48 +2578,15 @@ class AgentManager:
 
         # Subscribe to /api/event before dispatching prompt
         event_q: "queue.Queue[Optional[Dict[str, Any]]]" = queue.Queue()
-        close_sse = threading.Event()
+        stop_evt = threading.Event()
         connected = threading.Event()
-
-        def read_events() -> None:
-            url = f"{_runtime_state['opencode_url']}/api/event"
-            headers = auth_headers()
-            headers["Accept"] = "text/event-stream"
-            req = urllib.request.Request(url, headers=headers, method="GET")
-            try:
-                with urllib.request.urlopen(req, timeout=REQUEST_TIMEOUT) as resp:
-                    if resp.status != 200:
-                        return
-                    connected.set()
-                    buf: List[str] = []
-                    while not close_sse.is_set() and not stop_flag.is_set():
-                        raw_line = resp.readline()
-                        if not raw_line:
-                            break
-                        line = raw_line.decode("utf-8", errors="replace").rstrip("\r\n")
-                        if line.startswith("data:"):
-                            buf.append(line[5:].lstrip())
-                        elif line == "":
-                            if buf:
-                                try:
-                                    evt = json.loads("\n".join(buf))
-                                    if isinstance(evt, dict):
-                                        event_q.put(evt)
-                                except json.JSONDecodeError:
-                                    pass
-                                buf.clear()
-            except Exception:
-                pass
-            finally:
-                event_q.put(None)
-
-        sse_t = threading.Thread(target=read_events, daemon=True)
-        sse_t.start()
+        agent_err_box: List[str] = []
+        close_sse = _open_opencode_event_stream(event_q, stop_evt, connected, agent_err_box)
         connected.wait(timeout=1.5)
 
         p_st, _, p_err = oc_request("POST", f"/api/session/{session_id}/prompt", body={"text": _with_opencode_agent_hint(full_prompt, force=True)}, timeout=15)
         if not (200 <= p_st < 300):
-            close_sse.set()
+            close_sse()
             with self._lock:
                 if aid in self._runtime:
                     self._runtime[aid]["status"] = "error"
@@ -2366,20 +2598,40 @@ class AgentManager:
         live_reason: Dict[Tuple[str, int], str] = {}
         started = False
         finished = False
+        pending_finish_at: Optional[float] = None
         stream_started_at = time.time()
         deadline = time.time() + REQUEST_TIMEOUT
 
         while time.time() < deadline and not finished and not stop_flag.is_set():
             try:
-                evt = event_q.get(timeout=0.8)
+                evt = event_q.get(timeout=0.5)
             except queue.Empty:
+                if pending_finish_at is not None and time.time() >= pending_finish_at:
+                    if _opencode_session_active(session_id, set(), started, stream_started_at):
+                        pending_finish_at = time.time() + 5.0
+                        deadline = max(deadline, time.time() + 180)
+                    else:
+                        finished = True
                 continue
             if evt is None:
+                if _opencode_session_active(session_id, set(), started, stream_started_at):
+                    pending_finish_at = time.time() + 4.0
+                    continue
                 break
             etype = str(evt.get("type") or "")
             edata = evt.get("data") if isinstance(evt.get("data"), dict) else {}
             if edata.get("sessionID") != session_id:
                 continue
+            if etype not in (
+                "session.execution.completed",
+                "session.execution.idle",
+                "session.execution.failed",
+                "session.execution.aborted",
+                "session.execution.cancelled",
+                "session.execution.stopped",
+            ):
+                pending_finish_at = None
+                deadline = max(deadline, time.time() + 180)
             if etype == "session.text.delta":
                 started = True
                 key = (str(edata.get("assistantMessageID") or ""), int(edata.get("ordinal") or 0))
@@ -2398,18 +2650,23 @@ class AgentManager:
                         self._runtime[aid]["last_reasoning"] = joined
             elif etype == "session.execution.started":
                 started = True
+                pending_finish_at = None
                 deadline = max(deadline, time.time() + 180)
             elif etype in (
-                "session.execution.completed",
                 "session.execution.failed",
                 "session.execution.aborted",
                 "session.execution.cancelled",
                 "session.execution.stopped",
-                "session.execution.idle",
             ):
+                err_text = _extract_error(edata.get("error"))
+                if err_text:
+                    agent_err_box[:] = [err_text]
                 finished = True
+            elif etype in ("session.execution.completed", "session.execution.idle"):
+                # Completed/idle fires between tool steps; wait briefly for the next step.
+                pending_finish_at = time.time() + (10.0 if started else 4.0)
 
-        close_sse.set()
+        close_sse()
 
         # Refetch stored message to capture tools & errors accurately
         final_text = "\n".join(v for _, v in sorted(live_text.items()) if v).strip()
@@ -2417,21 +2674,22 @@ class AgentManager:
         final_tools: List[Dict[str, Any]] = []
         final_err: Optional[str] = None
 
-        m_st, m_data, _ = oc_request("GET", f"/api/session/{session_id}/message", query={"limit": 30}, timeout=12)
-        if 200 <= m_st < 300 and isinstance(m_data, dict):
-            for raw in reversed(m_data.get("data") or []):
-                norm = normalize_v2_message(raw)
-                if not norm:
-                    continue
-                if norm.get("error"):
-                    final_err = norm["error"]
-                if norm.get("role") == "assistant":
-                    if norm.get("text"):
-                        final_text = norm["text"]
-                    if norm.get("reasoning"):
-                        final_reason = norm["reasoning"]
-                    if norm.get("tools"):
-                        final_tools = norm["tools"]
+        reply, reply_err = _fetch_latest_reply_wait(session_id, set(), retries=3, delay=0.3)
+        if reply_err:
+            final_err = reply_err
+        if reply:
+            if reply.get("error"):
+                final_err = reply["error"]
+            if reply.get("text"):
+                final_text = reply["text"]
+            if reply.get("reasoning"):
+                final_reason = reply["reasoning"]
+            if reply.get("tools"):
+                final_tools = reply["tools"]
+        if not final_text and not final_reason and not final_err and agent_err_box:
+            final_err = agent_err_box[0]
+        if not final_text and not final_reason and not final_tools and not final_err:
+            final_err = "Модель завершила запрос без ответа"
 
         with self._lock:
             rt = self._runtime.get(aid)
@@ -2473,12 +2731,30 @@ _DISCONNECT_ERRORS = (BrokenPipeError, ConnectionResetError, ConnectionAbortedEr
 class ZeroCodeHTTPServer(ThreadingHTTPServer):
     allow_reuse_address = True
     daemon_threads = True
+    request_queue_size = 128
 
     def handle_error(self, request: Any, client_address: Any) -> None:
         exc = sys.exc_info()[1]
         if isinstance(exc, (BrokenPipeError, ConnectionResetError, ConnectionAbortedError, TimeoutError)):
             return
         super().handle_error(request, client_address)
+
+
+def _existing_server_healthy(port: int) -> bool:
+    """Return True if another ZeroCode server already answers on this port."""
+    try:
+        req = urllib.request.Request(
+            f"http://127.0.0.1:{port}/api/health",
+            headers={"Accept": "application/json", "Connection": "close"},
+            method="GET",
+        )
+        with urllib.request.urlopen(req, timeout=1.5) as resp:
+            if 200 <= resp.status < 300:
+                json.loads(resp.read().decode("utf-8", errors="replace") or "{}")
+                return True
+    except Exception:
+        pass
+    return False
 
 
 class ZeroCodeHandler(BaseHTTPRequestHandler):
@@ -3033,30 +3309,7 @@ class ZeroCodeHandler(BaseHTTPRequestHandler):
         return session_id, None
 
     def _fetch_latest_reply(self, session_id: str, prev_ids: set) -> Tuple[Optional[Dict[str, Any]], Optional[str]]:
-        st, data, err = oc_request("GET", f"/api/session/{session_id}/message", query={"limit": 50}, timeout=12)
-        if not (200 <= st < 300) or not isinstance(data, dict):
-            return None, err
-        raw_msgs = data.get("data") or []
-        latest: Optional[Dict[str, Any]] = None
-        last_err: Optional[str] = None
-        for raw in reversed(raw_msgs):
-            if not isinstance(raw, dict):
-                continue
-            rid = str(raw.get("id") or "")
-            if rid in prev_ids:
-                continue
-            norm = normalize_v2_message(raw)
-            if not norm:
-                continue
-            if norm.get("error"):
-                last_err = norm["error"]
-            if norm.get("role") == "assistant" and (norm.get("text") or norm.get("reasoning") or norm.get("tools")):
-                latest = norm
-        if latest and last_err and not latest.get("error"):
-            latest["error"] = last_err
-        if not latest and last_err:
-            return {"role": "assistant", "text": "", "reasoning": "", "tools": [], "error": last_err}, last_err
-        return latest, None
+        return _fetch_latest_reply_wait(session_id, prev_ids, retries=3, delay=0.3)
 
     def _handle_chat_sync(self, body: Dict[str, Any], workdir: str) -> None:
         text = str(body.get("text") or "").strip()
@@ -3073,14 +3326,17 @@ class ZeroCodeHandler(BaseHTTPRequestHandler):
             if c_err and not out_text:
                 self._send_json(502, {"error": c_err})
                 return
-            self._send_json(200, {
+            payload_out = {
                 "session_id": body.get("session_id") or f"custom_{custom_cfg['id']}",
                 "role": "assistant",
                 "text": out_text,
                 "reasoning": out_reason,
                 "tools": out_tools,
                 "model": f"custom:{custom_cfg['id']}",
-            })
+            }
+            if c_err:
+                payload_out["error"] = c_err
+            self._send_json(200, payload_out)
             return
 
         session_id, err = self._ensure_v2_session(
@@ -3130,18 +3386,29 @@ class ZeroCodeHandler(BaseHTTPRequestHandler):
             sid = body.get("session_id") or f"custom_{custom_cfg['id']}"
             self._sse_write("session", {"session_id": sid, "workdir": workdir})
             self._sse_write("status", {"state": "thinking", "mode": "custom-api"})
+            custom_stop = threading.Event()
+
+            def _custom_write(event: str, data: Any) -> bool:
+                if self._sse_write(event, data):
+                    return True
+                custom_stop.set()
+                return False
+
             out_text, out_reason, out_tools, c_err = call_custom_openai_stream(
                 custom_cfg,
                 [{"role": "user", "content": text}],
                 body.get("reasoning_effort"),
-                on_delta=lambda d, full: self._sse_write("delta", {"delta": d, "text": full}),
-                on_reasoning=lambda d, full: self._sse_write("reasoning", {"delta": d, "text": full}),
-                on_tool=lambda tinfo: self._sse_write("tool", tinfo),
+                on_delta=lambda d, full: _custom_write("delta", {"delta": d, "text": full}),
+                on_reasoning=lambda d, full: _custom_write("reasoning", {"delta": d, "text": full}),
+                on_tool=lambda tinfo: _custom_write("tool", tinfo),
+                stop_flag=custom_stop,
                 workdir=workdir,
                 enable_tools=True,
                 source_label="chat",
             )
-            if c_err and not out_text:
+            if custom_stop.is_set():
+                return
+            if c_err:
                 self._sse_write("error", {"error": c_err})
                 return
             if not out_text and not out_reason and not out_tools:
@@ -3173,59 +3440,7 @@ class ZeroCodeHandler(BaseHTTPRequestHandler):
         stop_evt = threading.Event()
         connected = threading.Event()
         stream_err_box: List[str] = []
-
-        def read_events() -> None:
-            url = f"{_runtime_state['opencode_url']}/api/event"
-            headers = auth_headers()
-            headers["Accept"] = "text/event-stream"
-            attempts = 0
-            max_attempts = 3
-            try:
-                while not stop_evt.is_set() and attempts < max_attempts:
-                    attempts += 1
-                    req = urllib.request.Request(url, headers=headers, method="GET")
-                    try:
-                        with urllib.request.urlopen(req, timeout=REQUEST_TIMEOUT) as resp:
-                            if resp.status != 200:
-                                stream_err_box[:] = [f"OpenCode /api/event HTTP {resp.status}"]
-                                if attempts >= max_attempts:
-                                    return
-                                stop_evt.wait(0.5)
-                                continue
-                            connected.set()
-                            buf: List[str] = []
-                            while not stop_evt.is_set():
-                                raw_line = resp.readline()
-                                if not raw_line:
-                                    break
-                                line = raw_line.decode("utf-8", errors="replace").rstrip("\r\n")
-                                if line.startswith("data:"):
-                                    buf.append(line[5:].lstrip())
-                                elif line == "":
-                                    if buf:
-                                        try:
-                                            evt = json.loads("\n".join(buf))
-                                            if isinstance(evt, dict):
-                                                attempts = 0
-                                                event_q.put(evt)
-                                        except json.JSONDecodeError:
-                                            pass
-                                        buf.clear()
-                    except Exception as ex:
-                        if stop_evt.is_set():
-                            return
-                        stream_err_box[:] = [f"OpenCode /api/event error: {ex}"]
-                        if attempts >= max_attempts:
-                            return
-                        stop_evt.wait(0.5)
-                    else:
-                        if not stop_evt.is_set() and attempts < max_attempts:
-                            stop_evt.wait(0.5)
-            finally:
-                event_q.put(None)
-
-        t = threading.Thread(target=read_events, daemon=True)
-        t.start()
+        close_sse = _open_opencode_event_stream(event_q, stop_evt, connected, stream_err_box)
         connected.wait(timeout=1.5)
 
         prompt_text = _with_opencode_agent_hint(text, force=False)
@@ -3241,7 +3456,7 @@ class ZeroCodeHandler(BaseHTTPRequestHandler):
                 prompt_text = f"<!--ZC_SYS_START-->\n{sk_ctx}\n<!--ZC_SYS_END-->\n\n{prompt_text}"
         st, _, p_err = oc_request("POST", f"/api/session/{session_id}/prompt", body={"text": prompt_text}, timeout=15)
         if not (200 <= st < 300):
-            stop_evt.set()
+            close_sse()
             self._sse_write("error", {"error": p_err or f"POST /api/session/{session_id}/prompt failed ({st})"})
             return
 
@@ -3251,39 +3466,8 @@ class ZeroCodeHandler(BaseHTTPRequestHandler):
         live_reason: Dict[Tuple[str, int], str] = {}
         started = False
         finished = False
-        def _session_still_active() -> bool:
-            try:
-                st_m, data_m, _ = oc_request("GET", f"/api/session/{session_id}/message", query={"limit": 10}, timeout=8)
-                if not (200 <= st_m < 300 and isinstance(data_m, dict)):
-                    return False
-                msgs = data_m.get("data") or []
-                saw_new_assistant = False
-                for m in msgs:
-                    if not isinstance(m, dict):
-                        continue
-                    info = m.get("info") if isinstance(m.get("info"), dict) else m
-                    mid = str(m.get("id") or info.get("id") or "")
-                    role = str(info.get("role") or m.get("role") or "")
-                    if role == "assistant" and (not mid or mid not in prev_ids):
-                        saw_new_assistant = True
-                        tinfo = info.get("time") if isinstance(info.get("time"), dict) else {}
-                        if not tinfo.get("completed"):
-                            return True
-                        parts = m.get("parts") or []
-                        for p in parts:
-                            if not isinstance(p, dict):
-                                continue
-                            st_p = p.get("state") if isinstance(p.get("state"), dict) else {}
-                            if str(st_p.get("status") or "").lower() in ("pending", "running", "in_progress"):
-                                return True
-                        break
-                if not saw_new_assistant and not started and (time.time() - stream_started_at) < 30.0:
-                    return True
-            except Exception:
-                return False
-            return False
-
         pending_finish_at: Optional[float] = None
+        stream_started_at = time.time()
         deadline = time.time() + REQUEST_TIMEOUT
 
         while time.time() < deadline and not finished:
@@ -3291,20 +3475,20 @@ class ZeroCodeHandler(BaseHTTPRequestHandler):
                 evt = event_q.get(timeout=0.5)
             except queue.Empty:
                 if pending_finish_at is not None and time.time() >= pending_finish_at:
-                    if _session_still_active():
+                    if _opencode_session_active(session_id, prev_ids, started, stream_started_at):
                         pending_finish_at = time.time() + 5.0
                         deadline = max(deadline, time.time() + 180)
                     else:
                         finished = True
                         continue
                 if not self._sse_write("ping", {"t": int(time.time())}):
-                    stop_evt.set()
+                    close_sse()
                     return
                 continue
 
             if evt is None:
-                if _session_still_active():
-                    pending_finish_at = time.time() + 5.0
+                if _opencode_session_active(session_id, prev_ids, started, stream_started_at):
+                    pending_finish_at = time.time() + 4.0
                     continue
                 break
 
@@ -3334,7 +3518,7 @@ class ZeroCodeHandler(BaseHTTPRequestHandler):
                 live_text[key] = live_text.get(key, "") + delta
                 joined = "\n".join(v for _, v in sorted(live_text.items()) if v)
                 if delta and not self._sse_write("delta", {"delta": delta, "text": joined}):
-                    stop_evt.set()
+                    close_sse()
                     return
 
             elif etype == "session.reasoning.delta":
@@ -3346,7 +3530,7 @@ class ZeroCodeHandler(BaseHTTPRequestHandler):
                 live_reason[key] = live_reason.get(key, "") + delta
                 joined = "\n".join(v for _, v in sorted(live_reason.items()) if v)
                 if delta and not self._sse_write("reasoning", {"delta": delta, "text": joined}):
-                    stop_evt.set()
+                    close_sse()
                     return
 
             elif etype == "session.execution.started":
@@ -3366,15 +3550,17 @@ class ZeroCodeHandler(BaseHTTPRequestHandler):
                 "session.execution.cancelled",
                 "session.execution.stopped",
             ):
+                err_text = _extract_error(data.get("error"))
+                if err_text:
+                    stream_err_box[:] = [err_text]
                 finished = True
 
             elif etype in ("session.execution.completed", "session.execution.idle"):
                 # OpenCode v2 emits completed/idle between multi-step tool calls.
                 # Wait briefly so the next step cancels this timer instead of cutting off early.
-                if started:
-                    pending_finish_at = time.time() + 8.0
+                pending_finish_at = time.time() + (10.0 if started else 4.0)
 
-        stop_evt.set()
+        close_sse()
 
         final_msg, _ = self._fetch_latest_reply(session_id, prev_ids)
         if final_msg:
@@ -3408,7 +3594,26 @@ class ZeroCodeHandler(BaseHTTPRequestHandler):
 def main() -> None:
     ensure_storage()
     lan_ip = get_lan_ip()
-    server = ZeroCodeHTTPServer((SERVER_HOST, SERVER_PORT), ZeroCodeHandler)
+    server: Optional[ZeroCodeHTTPServer] = None
+    bind_deadline = time.time() + 20.0
+    while server is None:
+        try:
+            server = ZeroCodeHTTPServer((SERVER_HOST, SERVER_PORT), ZeroCodeHandler)
+        except OSError as exc:
+            if exc.errno != errno.EADDRINUSE:
+                raise
+            if _existing_server_healthy(SERVER_PORT):
+                print(f"[ZeroCode] Порт {SERVER_PORT} уже обслуживает другой ZeroCode server — используем его.")
+                sys.stdout.flush()
+                return
+            if time.time() >= bind_deadline:
+                print(f"[ZeroCode] Порт {SERVER_PORT} занят другим процессом: {exc}")
+                print("[ZeroCode] Остановите старый экземпляр сервера или перезапустите приложение.")
+                sys.stdout.flush()
+                return
+            print(f"[ZeroCode] Порт {SERVER_PORT} ещё занят, ждём освобождения...")
+            sys.stdout.flush()
+            time.sleep(0.5)
 
     print("=" * 56)
     print("  ZeroCode Proxy Server (OpenCode v2 + Agent System)")
